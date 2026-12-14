@@ -61,8 +61,12 @@ export function CoordinatorEntryPage() {
 
   useEffect(() => {
     if (!coordinatorSession?.coordinatorId) return () => {}
-    return subscribeCoordinatorWinners(coordinatorSession.coordinatorId, setSubmissions)
-  }, [coordinatorSession])
+    return subscribeCoordinatorWinners(
+      coordinatorSession.coordinatorId,
+      setSubmissions,
+      (err) => toast.error('Sync Error', err?.message || 'Unable to load venue submission history.')
+    )
+  }, [coordinatorSession, toast])
 
   const authorizedEvents = useMemo(() => {
     if (!coordinatorSession) return []

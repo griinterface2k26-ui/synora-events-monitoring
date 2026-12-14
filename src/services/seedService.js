@@ -327,19 +327,24 @@ export async function purgeSampleTestData(adminEmail) {
   ]
 
   let deletedCount = 0
-  const batch = writeBatch(db)
+  const refsToDelete = []
 
   for (const colName of targetCollections) {
     const snap = await getDocs(
       query(collection(db, colName), where('isSampleData', '==', true))
     )
     snap.docs.forEach((d) => {
-      batch.delete(d.ref)
-      deletedCount += 1
+      refsToDelete.push(d.ref)
     })
   }
 
-  await batch.commit()
+  for (let i = 0; i < refsToDelete.length; i += 450) {
+    const batch = writeBatch(db)
+    const slice = refsToDelete.slice(i, i + 450)
+    slice.forEach((ref) => batch.delete(ref))
+    await batch.commit()
+    deletedCount += slice.length
+  }
   await createAuditLog({
     action: 'PURGE_SAMPLE_DATA',
     recordId: 'sample-test-data',

@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Edit3,
   Eye,
+  EyeOff,
   Globe,
   History,
   XCircle,
@@ -15,6 +16,7 @@ import {
   publishWinner,
   rejectWinner,
   subscribeAllWinners,
+  unpublishWinner,
 } from '../services/winnerService'
 import { PRIZE_POSITIONS, WINNER_STATUS } from '../utils/constants'
 import { formatDateTime } from '../utils/formatters'
@@ -93,6 +95,12 @@ export function AdminWinnersPage() {
         toast.success(
           'Winner Published',
           `${confirmAction.winner.participantName} is now live in the Auditorium & Certificate Desk.`
+        )
+      } else if (confirmAction.type === 'unpublish') {
+        await unpublishWinner(confirmAction.winner, user?.email)
+        toast.warning(
+          'Winner Unpublished',
+          `${confirmAction.winner.participantName} removed from Live Display and returned to APPROVED.`
         )
       }
       setConfirmAction(null)
@@ -223,6 +231,16 @@ export function AdminWinnersPage() {
               <Globe className="h-3.5 w-3.5" /> Publish
             </button>
           )}
+          {r.status === WINNER_STATUS.PUBLISHED && (
+            <button
+              type="button"
+              onClick={() => setConfirmAction({ type: 'unpublish', winner: r })}
+              title="Unpublish from Live Display"
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+            >
+              <EyeOff className="h-3.5 w-3.5" /> Unpublish
+            </button>
+          )}
           {r.status !== WINNER_STATUS.REJECTED && (
             <button
               type="button"
@@ -326,15 +344,31 @@ export function AdminWinnersPage() {
         title={
           confirmAction?.type === 'publish'
             ? 'Publish Winner Live?'
-            : 'Approve Winner Entry?'
+            : confirmAction?.type === 'unpublish'
+              ? 'Unpublish Winner?'
+              : 'Approve Winner Entry?'
         }
         message={
           confirmAction?.type === 'publish'
             ? `Publishing ${confirmAction?.winner?.participantName} (${confirmAction?.winner?.prizePosition}) will immediately display this result on the Main Auditorium Live Screen and Certificate Desk.`
-            : `Approve ${confirmAction?.winner?.participantName} (${confirmAction?.winner?.registrationId}) for ${confirmAction?.winner?.prizePosition}? You can publish it immediately afterward.`
+            : confirmAction?.type === 'unpublish'
+              ? `Unpublishing ${confirmAction?.winner?.participantName} will remove it from the Main Auditorium Live Screen and Certificate Desk and return its status to APPROVED.`
+              : `Approve ${confirmAction?.winner?.participantName} (${confirmAction?.winner?.registrationId}) for ${confirmAction?.winner?.prizePosition}? You can publish it immediately afterward.`
         }
-        confirmLabel={confirmAction?.type === 'publish' ? 'Publish Live' : 'Approve Entry'}
-        variant={confirmAction?.type === 'publish' ? 'success' : 'primary'}
+        confirmLabel={
+          confirmAction?.type === 'publish'
+            ? 'Publish Live'
+            : confirmAction?.type === 'unpublish'
+              ? 'Unpublish'
+              : 'Approve Entry'
+        }
+        variant={
+          confirmAction?.type === 'publish'
+            ? 'success'
+            : confirmAction?.type === 'unpublish'
+              ? 'danger'
+              : 'primary'
+        }
         loading={busy}
         onConfirm={handleConfirmedTransition}
         onCancel={() => setConfirmAction(null)}

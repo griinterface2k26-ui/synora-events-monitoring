@@ -87,7 +87,7 @@ service cloud.firestore {
         || (resource.data.status == 'PUBLISHED' && resource.data.isPublished == true)
         || (isSignedIn() && (
           resource.data.submittedByUid == request.auth.uid
-          || (request.auth.token.coordinatorId != null && resource.data.coordinatorId == request.auth.token.coordinatorId)
+          || ('coordinatorId' in request.auth.token && resource.data.coordinatorId == request.auth.token.coordinatorId)
           || isActiveCoordinator(resource.data.coordinatorId)
         ));
 
@@ -138,7 +138,14 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create: if isAdmin()
         || (isSignedIn() && isActiveCoordinator(request.resource.data.coordinatorId));
-      allow update, delete: if isAdmin()
+      allow update: if isAdmin()
+        || (
+          isSignedIn()
+          && resource.data.status in ['PENDING', 'REJECTED']
+          && request.resource.data.status == 'PENDING'
+          && isActiveCoordinator(request.resource.data.coordinatorId)
+        );
+      allow delete: if isAdmin()
         || (isSignedIn() && resource.data.status == 'PENDING' && isActiveCoordinator(resource.data.coordinatorId));
     }
 
@@ -146,7 +153,14 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create: if isAdmin()
         || (isSignedIn() && isActiveCoordinator(request.resource.data.coordinatorId));
-      allow update, delete: if isAdmin()
+      allow update: if isAdmin()
+        || (
+          isSignedIn()
+          && resource.data.status in ['PENDING', 'REJECTED']
+          && request.resource.data.status == 'PENDING'
+          && isActiveCoordinator(request.resource.data.coordinatorId)
+        );
+      allow delete: if isAdmin()
         || (isSignedIn() && resource.data.status == 'PENDING' && isActiveCoordinator(resource.data.coordinatorId));
     }
 

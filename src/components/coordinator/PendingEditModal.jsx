@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus, Trash2, X } from 'lucide-react'
+import { pendingWinnerEditSchema } from '../../schemas/winnerSchema'
 import { FormField, inputClass } from '../common/FormField'
 import { PRIZE_POSITIONS } from '../../utils/constants'
 
@@ -12,6 +14,7 @@ export function PendingEditModal({ open, winner, colleges = [], loading, onSave,
     reset,
     formState: { errors },
   } = useForm({
+    resolver: zodResolver(pendingWinnerEditSchema),
     defaultValues: {
       participantName: '',
       registrationId: '',

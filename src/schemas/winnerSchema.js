@@ -61,6 +61,47 @@ export const winnerSubmissionSchema = z
     })
   })
 
+export const pendingWinnerEditSchema = z
+  .object({
+    participantName: z.string().trim().min(2, 'Participant name is required.').max(120),
+    registrationId: z
+      .string()
+      .trim()
+      .min(3, 'Registration ID must be at least 3 characters.')
+      .max(40)
+      .regex(/^[A-Za-z0-9_-]+$/, 'Invalid Registration ID format.'),
+    collegeName: z.string().trim().min(2, 'College name is required.').max(160),
+    prizePosition: z.enum(PRIZE_POSITIONS),
+    teamName: z.string().trim().max(100).optional().or(z.literal('')),
+    teamMembers: z
+      .array(
+        z.object({
+          name: z.string().trim().min(2, 'Member name must be at least 2 characters.').max(120),
+          registrationId: z.string().trim().max(40).optional().or(z.literal('')),
+        })
+      )
+      .optional()
+      .default([]),
+    remarks: z.string().trim().max(300).optional().or(z.literal('')),
+  })
+  .superRefine((data, ctx) => {
+    const seen = new Set()
+    const primary = sanitizeText(data.participantName).toLowerCase()
+    if (primary) seen.add(primary)
+    data.teamMembers.forEach((m, idx) => {
+      const n = sanitizeText(m.name).toLowerCase()
+      if (!n) return
+      if (seen.has(n)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['teamMembers', idx, 'name'],
+          message: 'Duplicate team member name.',
+        })
+      }
+      seen.add(n)
+    })
+  })
+
 export const adminWinnerEditSchema = z.object({
   participantName: z.string().trim().min(2, 'Participant name is required.').max(120),
   registrationId: z

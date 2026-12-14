@@ -404,6 +404,52 @@ export async function publishWinner(winner, adminEmail) {
   })
 }
 
+export async function unpublishWinner(winner, adminEmail) {
+  if (!db) throw new Error('Firebase is not configured.')
+  const winnerId = winner.winnerId || winner.id
+  const winnerRef = doc(db, 'winners', winnerId)
+  const slotRef = doc(
+    db,
+    'winnerSlots',
+    buildWinnerSlotId(winner.eventId, winner.subEventId, winner.prizePosition)
+  )
+  const lockRef = doc(
+    db,
+    'winnerParticipantLocks',
+    buildParticipantLockId(winner.eventId, winner.subEventId, winner.registrationId)
+  )
+  const auditRef = doc(collection(db, 'auditLogs'))
+
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(winnerRef)
+    if (!snap.exists()) throw new Error('Winner record not found.')
+    const current = snap.data()
+    if (current.status !== WINNER_STATUS.PUBLISHED) {
+      throw new Error('Only PUBLISHED winners can be unpublished.')
+    }
+
+    const now = serverTimestamp()
+    tx.update(winnerRef, {
+      status: WINNER_STATUS.APPROVED,
+      isPublished: false,
+      publishedAt: null,
+      updatedAt: now,
+    })
+    tx.set(slotRef, { status: WINNER_STATUS.APPROVED, updatedAt: now }, { merge: true })
+    tx.set(lockRef, { status: WINNER_STATUS.APPROVED, updatedAt: now }, { merge: true })
+    tx.set(auditRef, {
+      logId: auditRef.id,
+      action: 'UNPUBLISH_WINNER',
+      actorType: 'ADMIN',
+      recordId: winnerId,
+      performedBy: adminEmail,
+      oldValues: { status: current.status, isPublished: current.isPublished },
+      newValues: { status: WINNER_STATUS.APPROVED, isPublished: false },
+      timestamp: now,
+    })
+  })
+}
+
 export async function rejectWinner(winner, rejectionReason, adminEmail) {
   if (!db) throw new Error('Firebase is not configured.')
   const reason = sanitizeText(rejectionReason)
