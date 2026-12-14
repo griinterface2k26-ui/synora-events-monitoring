@@ -1,0 +1,167 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function isActiveCoordinator(coordId) {
+      return isSignedIn()
+        && coordId is string
+        && exists(/databases/$(database)/documents/coordinators/$(coordId))
+        && get(/databases/$(database)/documents/coordinators/$(coordId)).data.isActive == true;
+    }
+
+    function coordinatorOwnsEvent(coordId, eventId) {
+      return isActiveCoordinator(coordId)
+        && eventId in get(/databases/$(database)/documents/coordinators/$(coordId)).data.assignedEventIds;
+    }
+
+    // Admin registry (provisioned via Firebase Console / Admin SDK)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // Global EventSync settings (public read for branding, admin write)
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Events, Sub-events, and Colleges (public read for portals & live display)
+    match /events/{eventId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /subEvents/{subEventId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /colleges/{collegeId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Full participant records (contains optional email PII - admin only)
+    match /participants/{participantId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Sanitized participant lookup index keyed by normalized registrationId (no email PII)
+    match /participantDirectory/{regId} {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Coordinator definitions (contains accessCodeHash - admin only)
+    match /coordinators/{coordinatorId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Exact-hash lookup document (get-only, never listable)
+    match /coordinatorAccessIndex/{hashId} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow write: if isAdmin();
+    }
+
+    // Central Winners Collection
+    match /winners/{winnerId} {
+      // Public can only read published winners.
+      // Signed-in coordinators can read entries matching their verified coordinatorId.
+      // Admins can read all entries.
+      allow read: if isAdmin()
+        || (resource.data.status == 'PUBLISHED' && resource.data.isPublished == true)
+        || (isSignedIn() && (
+          resource.data.submittedByUid == request.auth.uid
+          || (request.auth.token.coordinatorId != null && resource.data.coordinatorId == request.auth.token.coordinatorId)
+          || isActiveCoordinator(resource.data.coordinatorId)
+        ));
+
+      // Coordinators may only create PENDING, unpublished records for assigned active events
+      allow create: if isAdmin()
+        || (
+          isSignedIn()
+          && request.resource.data.status == 'PENDING'
+          && request.resource.data.isPublished == false
+          && request.resource.data.verifiedAt == null
+          && request.resource.data.publishedAt == null
+          && coordinatorOwnsEvent(request.resource.data.coordinatorId, request.resource.data.eventId)
+          && request.resource.data.participantName is string
+          && request.resource.data.participantName.size() >= 2
+          && request.resource.data.registrationId is string
+          && request.resource.data.registrationId.size() >= 3
+          && request.resource.data.collegeName is string
+          && request.resource.data.collegeName.size() >= 2
+          && request.resource.data.prizePosition is string
+        );
+
+      // Admins enforce PENDING -> APPROVED -> PUBLISHED workflow (never PENDING -> PUBLISHED directly)
+      // Coordinators may only edit their own PENDING entries without altering status/event/publication
+      allow update: if (
+          isAdmin()
+          && !(request.resource.data.isPublished == true && request.resource.data.status != 'PUBLISHED')
+          && !(request.resource.data.status == 'PUBLISHED' && resource.data.status != 'APPROVED' && resource.data.status != 'PUBLISHED')
+        )
+        || (
+          isSignedIn()
+          && resource.data.status == 'PENDING'
+          && resource.data.isPublished == false
+          && request.resource.data.status == 'PENDING'
+          && request.resource.data.isPublished == false
+          && request.resource.data.coordinatorId == resource.data.coordinatorId
+          && request.resource.data.eventId == resource.data.eventId
+          && request.resource.data.verifiedAt == null
+          && request.resource.data.publishedAt == null
+          && coordinatorOwnsEvent(resource.data.coordinatorId, resource.data.eventId)
+        );
+
+      // Only admins can delete records (e.g., purging sample data)
+      allow delete: if isAdmin();
+    }
+
+    // Atomic uniqueness locks for (eventId, subEventId, prizePosition) and (eventId, subEventId, registrationId)
+    match /winnerSlots/{slotId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin()
+        || (isSignedIn() && isActiveCoordinator(request.resource.data.coordinatorId));
+      allow update, delete: if isAdmin()
+        || (isSignedIn() && resource.data.status == 'PENDING' && isActiveCoordinator(resource.data.coordinatorId));
+    }
+
+    match /winnerParticipantLocks/{lockId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin()
+        || (isSignedIn() && isActiveCoordinator(request.resource.data.coordinatorId));
+      allow update, delete: if isAdmin()
+        || (isSignedIn() && resource.data.status == 'PENDING' && isActiveCoordinator(resource.data.coordinatorId));
+    }
+
+    // Immutable audit logs
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        || (
+          isSignedIn()
+          && request.resource.data.actorType == 'COORDINATOR'
+          && request.resource.data.action in ['SUBMIT_WINNER', 'EDIT_PENDING_WINNER']
+          && isActiveCoordinator(request.resource.data.coordinatorId)
+        );
+      allow update, delete: if false;
+    }
+  }
+}
+

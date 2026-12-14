@@ -1,0 +1,13 @@
+{
+  "name": "eventsync-functions",
+  "description": "Server-side validation, coordinator access verification, and audit functions for EventSync",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.1.0"
+  }
+}
+
