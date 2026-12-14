@@ -398,7 +398,23 @@ export function AdminEventsPage() {
                     <h3 className="mt-2 font-display text-base font-bold text-navy">
                       {coord.label}
                     </h3>
-                    <p className="mt-1 text-xs text-slate-600">
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-navy">
+                        ID: {coord.coordinatorId || coord.id}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(coord.coordinatorId || coord.id)
+                          toast.success('Copied', 'Coordinator ID copied to clipboard.')
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                        title="Copy Coordinator ID"
+                      >
+                        <Copy className="h-3 w-3" /> Copy
+                      </button>
+                    </div>
+                    <p className="mt-2 text-xs text-slate-600">
                       Assigned: {assignedNames.join(', ') || 'None'}
                     </p>
                   </div>

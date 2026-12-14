@@ -54,6 +54,11 @@ export function WinnerDetailsModal({ open, winner, onClose }) {
           <div className="rounded-xl bg-slate-50 p-3">
             <dt className="text-xs text-slate-500">Submitted By</dt>
             <dd className="mt-0.5 font-medium text-navy">{winner.coordinatorName || '—'}</dd>
+            {winner.coordinatorId && (
+              <dd className="mt-0.5 font-mono text-[11px] text-slate-500">
+                ID: {winner.coordinatorId}
+              </dd>
+            )}
           </div>
           <div className="rounded-xl bg-slate-50 p-3">
             <dt className="text-xs text-slate-500">Submitted At</dt>

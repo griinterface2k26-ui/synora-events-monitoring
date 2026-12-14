@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { KeyRound, ShieldAlert, ArrowRight, Lock } from 'lucide-react'
+import { KeyRound, ShieldAlert, ArrowRight, Lock, Eye, EyeOff } from 'lucide-react'
 import { verifyCoordinatorAccessCode } from '../../services/coordinatorService'
 import { isFirebaseConfigured } from '../../services/firebaseClient'
 
 export function AccessCodeGate({ onVerified }) {
   const [code, setCode] = useState('')
+  const [showCode, setShowCode] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -52,15 +53,25 @@ export function AccessCodeGate({ onVerified }) {
             <label className="block text-sm font-medium text-navy mb-1.5">
               Event Access Code
             </label>
-            <input
-              type="password"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="e.g., EV-XXXX-XXXX"
-              required
-              autoFocus
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 font-mono text-sm tracking-wider text-navy uppercase placeholder:normal-case placeholder:tracking-normal focus:border-royal focus:bg-white focus:outline-none focus:ring-2 focus:ring-royal/15"
-            />
+            <div className="relative">
+              <input
+                type={showCode ? 'text' : 'password'}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="e.g., EV-XXXX-XXXX"
+                required
+                autoFocus
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 pr-11 font-mono text-sm tracking-wider text-navy uppercase placeholder:normal-case placeholder:tracking-normal focus:border-royal focus:bg-white focus:outline-none focus:ring-2 focus:ring-royal/15"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCode((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-navy"
+                aria-label={showCode ? 'Hide access code' : 'Show access code'}
+              >
+                {showCode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           <button
