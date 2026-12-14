@@ -241,7 +241,7 @@ export async function seedSampleTestData(adminEmail) {
       category: 'Technical',
       subEventId: 'sub-promptx-main',
       subEventName: 'PromptX (AI Prompt Engineering)',
-      venue: 'II MCA Classroom',
+      venue: 'Lab-II (Opposite to VC Hall)',
       participantId: 'ICM26-001',
       participantName: 'Arun Kumar',
       registrationId: 'ICM26-001',

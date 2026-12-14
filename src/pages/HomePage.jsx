@@ -338,7 +338,7 @@ export function HomePage() {
                     </div>
 
                     <h3 className="mt-3.5 font-display text-lg font-bold text-navy transition-colors group-hover:text-royal">
-                      {evt.eventCode ? `${evt.eventCode} · ${evt.eventName}` : evt.eventName}
+                      {evt.eventName}
                     </h3>
                     {evt.inchargeName && (
                       <p className="mt-1 text-xs font-semibold text-slate-600">

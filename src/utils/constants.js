@@ -29,7 +29,6 @@ export const DEFAULT_SETTINGS = {
 export const OFFICIAL_EVENTS_CATALOG = [
   {
     eventId: 'evt-technical-fun',
-    eventCode: '01',
     eventName: 'RJ CODER',
     category: 'Technical + Fun',
     venue: 'I MCA Classroom',
@@ -51,10 +50,9 @@ export const OFFICIAL_EVENTS_CATALOG = [
   },
   {
     eventId: 'evt-ewaste',
-    eventCode: '02',
     eventName: 'RETECH REVOLUTION',
     category: 'Non-Technical / Awareness',
-    venue: 'Multi-Purpose Auditorium',
+    venue: 'II MCA Classroom',
     inchargeName: 'VIJAY PRADHAP S',
     inchargeContact: '9080441431',
     description:
@@ -64,7 +62,7 @@ export const OFFICIAL_EVENTS_CATALOG = [
       {
         subEventId: 'sub-retech-revolution-main',
         subEventName: 'ReTech Revolution (E-Waste Model)',
-        venue: 'Multi-Purpose Auditorium',
+        venue: 'II MCA Classroom',
         prizeConfiguration: ['First Prize', 'Second Prize', 'Third Prize'],
         isTeamEvent: true,
         isActive: true,
@@ -73,7 +71,6 @@ export const OFFICIAL_EVENTS_CATALOG = [
   },
   {
     eventId: 'evt-hackathon',
-    eventCode: '03',
     eventName: 'TECHFUSION',
     category: 'Technical',
     venue: 'I B.Sc. CS Classroom',
@@ -103,7 +100,6 @@ export const OFFICIAL_EVENTS_CATALOG = [
   },
   {
     eventId: 'evt-my-idea',
-    eventCode: '04',
     eventName: 'IDEA SPARK',
     category: 'Technical / Innovation',
     venue: 'III B.Sc. CS Classroom',
@@ -125,7 +121,6 @@ export const OFFICIAL_EVENTS_CATALOG = [
   },
   {
     eventId: 'evt-quiz',
-    eventCode: '05',
     eventName: 'BRAINBYTE',
     category: 'Technical',
     venue: 'II B.Sc.CS Classroom',
@@ -147,10 +142,9 @@ export const OFFICIAL_EVENTS_CATALOG = [
   },
   {
     eventId: 'evt-prompt-engineering',
-    eventCode: '06',
     eventName: 'PROMPTX',
     category: 'Technical',
-    venue: 'II MCA Classroom',
+    venue: 'Lab-II (Opposite to VC Hall)',
     inchargeName: 'APSERNA BANU R',
     inchargeContact: '7358923967',
     description:
@@ -160,7 +154,7 @@ export const OFFICIAL_EVENTS_CATALOG = [
       {
         subEventId: 'sub-promptx-main',
         subEventName: 'PromptX (AI Prompt Engineering)',
-        venue: 'II MCA Classroom',
+        venue: 'Lab-II (Opposite to VC Hall)',
         prizeConfiguration: ['First Prize', 'Second Prize', 'Third Prize'],
         isTeamEvent: false,
         isActive: true,
@@ -169,7 +163,6 @@ export const OFFICIAL_EVENTS_CATALOG = [
   },
   {
     eventId: 'evt-as-you-like-it',
-    eventCode: '07',
     eventName: 'AS YOU LIKE IT',
     category: 'Non-Technical / Cultural',
     venue: 'Open Auditorium',
@@ -255,7 +248,6 @@ export const OFFICIAL_EVENTS_CATALOG = [
   },
   {
     eventId: 'evt-debugging',
-    eventCode: '08',
     eventName: 'BUG BUSTERS',
     category: 'Technical',
     venue: 'Lab II',
@@ -277,7 +269,6 @@ export const OFFICIAL_EVENTS_CATALOG = [
   },
   {
     eventId: 'evt-paper-presentation',
-    eventCode: '09',
     eventName: 'PAPER PRESENTATION',
     category: 'Technical',
     venue: 'VC Hall',
