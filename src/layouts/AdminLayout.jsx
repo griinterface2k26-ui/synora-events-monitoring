@@ -165,7 +165,7 @@ export function AdminLayout() {
           )}
 
           <div className="flex min-w-0 flex-1 flex-col">
-            <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-white/50 bg-white/72 px-4 backdrop-blur-lg shadow-[0_4px_20px_rgba(15,23,42,0.06)] sm:px-6 no-print">
+            <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200/80 bg-white/92 px-4 backdrop-blur-lg shadow-[0_4px_20px_rgba(15,23,42,0.06)] sm:px-6 no-print">
             <div className="flex items-center gap-3">
               <button
                 type="button"

@@ -17,22 +17,28 @@ import {
 import { createAuditLog } from './auditService'
 
 /**
- * Seeds the 9 official Inter-College Meet 2026 events and sub-events from the meet schedule.
- * Tagged isSampleData: false because these are the real competition events.
+ * Seeds or updates the 9 official INTERFACE / SYNORA 2026 events and sub-events.
+ * Any older superseded sub-events from previous catalog versions are deactivated
+ * (without deleting them if winners already reference them).
  */
 export async function seedOfficialMeetEvents(adminEmail) {
   if (!db) throw new Error('Firebase is not configured.')
   const batch = writeBatch(db)
   const now = serverTimestamp()
 
+  const validSubEventIds = new Set()
+
   for (const evt of OFFICIAL_EVENTS_CATALOG) {
     batch.set(
       doc(db, 'events', evt.eventId),
       {
         eventId: evt.eventId,
+        eventCode: evt.eventCode || '',
         eventName: evt.eventName,
         category: evt.category,
         venue: evt.venue,
+        inchargeName: evt.inchargeName || '',
+        inchargeContact: evt.inchargeContact || '',
         description: evt.description,
         isActive: evt.isActive,
         createdAt: now,
@@ -43,6 +49,7 @@ export async function seedOfficialMeetEvents(adminEmail) {
     )
 
     for (const sub of evt.subEvents) {
+      validSubEventIds.add(sub.subEventId)
       batch.set(
         doc(db, 'subEvents', sub.subEventId),
         {
@@ -61,6 +68,16 @@ export async function seedOfficialMeetEvents(adminEmail) {
       )
     }
   }
+
+  // Deactivate superseded sub-events from older catalog naming so dropdowns stay clean
+  const existingSubSnap = await getDocs(collection(db, 'subEvents'))
+  const officialEventIds = new Set(OFFICIAL_EVENTS_CATALOG.map((e) => e.eventId))
+  existingSubSnap.docs.forEach((d) => {
+    const data = d.data()
+    if (officialEventIds.has(data.eventId) && !validSubEventIds.has(d.id)) {
+      batch.set(d.ref, { isActive: false, updatedAt: now }, { merge: true })
+    }
+  })
 
   await batch.commit()
   await createAuditLog({
@@ -156,9 +173,12 @@ export async function seedSampleTestData(adminEmail) {
       doc(db, 'events', evt.eventId),
       {
         eventId: evt.eventId,
+        eventCode: evt.eventCode || '',
         eventName: evt.eventName,
         category: evt.category,
         venue: evt.venue,
+        inchargeName: evt.inchargeName || '',
+        inchargeContact: evt.inchargeContact || '',
         description: evt.description,
         isActive: true,
         createdAt: now,
@@ -217,10 +237,10 @@ export async function seedSampleTestData(adminEmail) {
     {
       winnerId: 'sample-win-arun',
       eventId: 'evt-prompt-engineering',
-      eventName: 'Prompt Engineering – PromptX',
+      eventName: 'PROMPTX',
       category: 'Technical',
-      subEventId: 'sub-promptx-level-1',
-      subEventName: 'Level 1 – AI Video Creation',
+      subEventId: 'sub-promptx-main',
+      subEventName: 'PromptX (AI Prompt Engineering)',
       venue: 'II MCA Classroom',
       participantId: 'ICM26-001',
       participantName: 'Arun Kumar',
@@ -233,10 +253,10 @@ export async function seedSampleTestData(adminEmail) {
     {
       winnerId: 'sample-win-priya',
       eventId: 'evt-paper-presentation',
-      eventName: 'Paper Presentation – TechVista',
+      eventName: 'PAPER PRESENTATION',
       category: 'Technical',
-      subEventId: 'sub-paper-presentation-main',
-      subEventName: 'Paper Presentation (TechVista)',
+      subEventId: 'sub-paper-ug',
+      subEventName: "UG Category – Tech Vista '26",
       venue: 'VC Hall',
       participantId: 'ICM26-002',
       participantName: 'Priya',
@@ -249,10 +269,10 @@ export async function seedSampleTestData(adminEmail) {
     {
       winnerId: 'sample-win-karthik',
       eventId: 'evt-debugging',
-      eventName: 'Debugging – Bug Busters',
+      eventName: 'BUG BUSTERS',
       category: 'Technical',
-      subEventId: 'sub-debugging-main',
-      subEventName: 'Debugging (Bug Busters)',
+      subEventId: 'sub-bug-busters-main',
+      subEventName: 'Bug Busters (Debugging)',
       venue: 'Lab II',
       participantId: 'ICM26-003',
       participantName: 'Karthik',
@@ -345,6 +365,7 @@ export async function purgeSampleTestData(adminEmail) {
     await batch.commit()
     deletedCount += slice.length
   }
+
   await createAuditLog({
     action: 'PURGE_SAMPLE_DATA',
     recordId: 'sample-test-data',
@@ -354,4 +375,3 @@ export async function purgeSampleTestData(adminEmail) {
   })
   return deletedCount
 }
-

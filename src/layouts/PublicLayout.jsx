@@ -35,7 +35,7 @@ export function PublicLayout() {
       <div className="relative z-10 flex min-h-screen flex-col">
         <FirebaseSetupBanner />
 
-        <header className="sticky top-0 z-30 border-b border-white/50 bg-white/72 backdrop-blur-lg shadow-[0_4px_20px_rgba(15,23,42,0.08)] no-print">
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/92 backdrop-blur-lg shadow-[0_4px_20px_rgba(15,23,42,0.08)] no-print">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link to="/" className="flex items-center">
             <BrandLogo />
@@ -128,7 +128,7 @@ export function PublicLayout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-white/50 bg-white/72 backdrop-blur-lg py-6 text-xs text-slate-700 no-print">
+      <footer className="border-t border-slate-200/80 bg-white/92 backdrop-blur-lg py-6 text-xs text-slate-700 no-print">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 sm:flex-row sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-display font-bold tracking-wider text-navy">SYNORA</span>

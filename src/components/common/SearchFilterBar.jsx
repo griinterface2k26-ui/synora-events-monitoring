@@ -17,13 +17,13 @@ export function SearchFilterBar({
             value={searchValue}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={searchPlaceholder}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-9 pr-8 text-sm text-navy placeholder:text-slate-400 focus:border-royal focus:bg-white focus:outline-none focus:ring-2 focus:ring-royal/15"
+            className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-8 text-sm text-navy placeholder:text-slate-500 focus:border-royal focus:outline-none focus:ring-2 focus:ring-royal/15"
           />
           {searchValue && (
             <button
               type="button"
               onClick={() => onSearchChange('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-navy"
               aria-label="Clear search"
             >
               <X className="h-4 w-4" />
@@ -37,7 +37,7 @@ export function SearchFilterBar({
             value={f.value}
             onChange={(e) => f.onChange(e.target.value)}
             aria-label={f.label}
-            className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-navy focus:border-royal focus:bg-white focus:outline-none focus:ring-2 focus:ring-royal/15"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-navy focus:border-royal focus:outline-none focus:ring-2 focus:ring-royal/15"
           >
             <option value="">{f.allLabel || `All ${f.label}`}</option>
             {f.options.map((opt) => (

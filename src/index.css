@@ -3,8 +3,8 @@
 @theme {
   --color-navy: #0F172A;
   --color-navy-light: #1E293B;
-  --color-royal: #4F46E5;
-  --color-royal-dark: #4338CA;
+  --color-royal: #2563EB;
+  --color-royal-dark: #1D4ED8;
   --color-rose-accent: #E11D48;
   --color-surface: #F1F5F9;
   --color-gold: #EAB308;
@@ -28,23 +28,24 @@
   }
 }
 
+/* High-legibility frosted white surface so dark text stays sharp while campus shows around cards */
 .saas-card {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.78), rgba(248, 250, 252, 0.66));
-  backdrop-filter: blur(14px) saturate(165%);
-  -webkit-backdrop-filter: blur(14px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  background-color: rgba(255, 255, 255, 0.93);
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
   box-shadow:
-    0 8px 30px -8px rgba(15, 23, 42, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    0 10px 30px -8px rgba(15, 23, 42, 0.22),
+    0 2px 6px rgba(15, 23, 42, 0.08);
 }
 
 .saas-card-dark {
-  background: linear-gradient(135deg, rgba(15, 23, 42, 0.76), rgba(30, 41, 59, 0.66));
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.86), rgba(30, 41, 59, 0.80));
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   box-shadow:
-    0 20px 45px -12px rgba(15, 23, 42, 0.45),
+    0 20px 45px -12px rgba(15, 23, 42, 0.5),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 

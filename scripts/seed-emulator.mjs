@@ -148,9 +148,12 @@ async function main() {
     allEventIds.push(evt.eventId)
     await patchDoc('events', evt.eventId, {
       eventId: evt.eventId,
+      eventCode: evt.eventCode || '',
       eventName: evt.eventName,
       category: evt.category,
       venue: evt.venue,
+      inchargeName: evt.inchargeName || '',
+      inchargeContact: evt.inchargeContact || '',
       description: evt.description,
       isActive: evt.isActive,
       createdAt: now,
