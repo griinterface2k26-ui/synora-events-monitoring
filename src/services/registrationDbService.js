@@ -11,7 +11,7 @@ import {
 import * as XLSX from 'xlsx'
 import { db } from './firebaseClient'
 import { normalizeRegistrationId, sanitizeText } from '../utils/crypto'
-import { formatDateTime } from '../utils/formatters'
+import { formatDateTime, slugifyId } from '../utils/formatters'
 
 export const EXCEL_TEMPLATE_COLUMNS = [
   { header: 'Timestamp', required: false, example: '12/18/2026 10:13:23', note: 'Optional' },
@@ -112,7 +112,12 @@ export async function saveStudentRegistration(data, adminEmail, existingStudent 
   }
 
   const batch = writeBatch(db)
+  const collegeId = `col-${slugifyId(payload.collegeName)}`
+
+  // 1. Master Registration Sheet
   batch.set(doc(db, 'registrationDatabase', uniqueId), payload, { merge: true })
+
+  // 2. Coordinator Node Lookup
   batch.set(
     doc(db, 'registrationLookup', uniqueId),
     {
@@ -131,6 +136,45 @@ export async function saveStudentRegistration(data, adminEmail, existingStudent 
     { merge: true }
   )
 
+  // 3. Colleges & Participants Sync (keeps Coordinator College dropdown & Participants tab updated)
+  batch.set(
+    doc(db, 'colleges', collegeId),
+    {
+      collegeId,
+      collegeName: payload.collegeName,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  )
+  batch.set(
+    doc(db, 'participants', uniqueId),
+    {
+      participantId: uniqueId,
+      registrationId: uniqueId,
+      participantName: payload.studentName,
+      collegeId,
+      collegeName: payload.collegeName,
+      email: payload.email,
+      teamId: payload.teamName,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  )
+  batch.set(
+    doc(db, 'participantDirectory', uniqueId),
+    {
+      participantId: uniqueId,
+      registrationId: uniqueId,
+      participantName: payload.studentName,
+      collegeId,
+      collegeName: payload.collegeName,
+      teamId: payload.teamName,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  )
+
+  // 4. Separate Updated / Activity Sheet
   if (isEdit) {
     const trackFields = [
       'studentName',
@@ -159,6 +203,7 @@ export async function saveStudentRegistration(data, adminEmail, existingStudent 
       const updateRef = doc(collection(db, 'registrationUpdates'))
       batch.set(updateRef, {
         updateId: updateRef.id,
+        actionType: 'UPDATED',
         uniqueId,
         studentName: payload.studentName,
         collegeName: payload.collegeName,
@@ -168,6 +213,25 @@ export async function saveStudentRegistration(data, adminEmail, existingStudent 
         updatedAt: serverTimestamp(),
       })
     }
+  } else {
+    const updateRef = doc(collection(db, 'registrationUpdates'))
+    batch.set(updateRef, {
+      updateId: updateRef.id,
+      actionType: 'ADDED',
+      uniqueId,
+      studentName: payload.studentName,
+      collegeName: payload.collegeName,
+      eventName: payload.eventName,
+      changes: [
+        {
+          field: 'New Student Added',
+          oldValue: '—',
+          newValue: `${payload.studentName} (${payload.collegeName}${payload.eventName ? ` · ${payload.eventName}` : ''})`,
+        },
+      ],
+      updatedBy: adminEmail || 'Admin',
+      updatedAt: serverTimestamp(),
+    })
   }
 
   await batch.commit()
@@ -261,14 +325,33 @@ export function parseRegistrationExcelFile(file, existingIds = new Set()) {
   })
 }
 
-export async function importRegistrationStudents(rows) {
+export async function importRegistrationStudents(rows, adminEmail = 'Admin') {
   if (!db) throw new Error('Firebase is not configured.')
   const now = serverTimestamp()
 
-  for (let i = 0; i < rows.length; i += 200) {
+  // Sync unique colleges first
+  const uniqueColleges = new Map()
+  rows.forEach((s) => {
+    const colId = `col-${slugifyId(s.collegeName)}`
+    if (!uniqueColleges.has(colId)) {
+      uniqueColleges.set(colId, s.collegeName)
+    }
+  })
+  const collegeEntries = Array.from(uniqueColleges.entries())
+  for (let i = 0; i < collegeEntries.length; i += 400) {
+    const cBatch = writeBatch(db)
+    collegeEntries.slice(i, i + 400).forEach(([collegeId, collegeName]) => {
+      cBatch.set(doc(db, 'colleges', collegeId), { collegeId, collegeName, updatedAt: now }, { merge: true })
+    })
+    await cBatch.commit()
+  }
+
+  // 4 writes per student (registrationDatabase, registrationLookup, participants, participantDirectory) -> chunk at 100 = 400 writes
+  for (let i = 0; i < rows.length; i += 100) {
     const batch = writeBatch(db)
-    const slice = rows.slice(i, i + 200)
+    const slice = rows.slice(i, i + 100)
     slice.forEach((student) => {
+      const collegeId = `col-${slugifyId(student.collegeName)}`
       batch.set(
         doc(db, 'registrationDatabase', student.uniqueId),
         {
@@ -295,9 +378,59 @@ export async function importRegistrationStudents(rows) {
         },
         { merge: true }
       )
+      batch.set(
+        doc(db, 'participants', student.uniqueId),
+        {
+          participantId: student.uniqueId,
+          registrationId: student.uniqueId,
+          participantName: student.studentName,
+          collegeId,
+          collegeName: student.collegeName,
+          email: student.email || '',
+          teamId: student.teamName || '',
+          updatedAt: now,
+        },
+        { merge: true }
+      )
+      batch.set(
+        doc(db, 'participantDirectory', student.uniqueId),
+        {
+          participantId: student.uniqueId,
+          registrationId: student.uniqueId,
+          participantName: student.studentName,
+          collegeId,
+          collegeName: student.collegeName,
+          teamId: student.teamName || '',
+          updatedAt: now,
+        },
+        { merge: true }
+      )
     })
     await batch.commit()
   }
+
+  // Record bulk import entry in Updated / Activity Sheet
+  const logRef = doc(collection(db, 'registrationUpdates'))
+  const logBatch = writeBatch(db)
+  logBatch.set(logRef, {
+    updateId: logRef.id,
+    actionType: 'IMPORTED',
+    uniqueId: 'BULK-IMPORT',
+    studentName: `${rows.length} Students Imported`,
+    collegeName: `${uniqueColleges.size} College(s)`,
+    eventName: 'All Events',
+    changes: [
+      {
+        field: 'Excel Sheet Import',
+        oldValue: '—',
+        newValue: `${rows.length} students synced to Master, Event-Wise, Colleges & Coordinator Lookup`,
+      },
+    ],
+    updatedBy: adminEmail,
+    updatedAt: now,
+  })
+  await logBatch.commit()
+
   return rows.length
 }
 
@@ -379,6 +512,69 @@ export function exportUpdatedRecordsToExcel(updates) {
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Updated Records')
   XLSX.writeFile(wb, 'SYNORA_Updated_Registrations.xlsx')
+}
+
+export function exportAllSheetsWorkbook(students, updates) {
+  const wb = XLSX.utils.book_new()
+
+  const mapStudentRow = (s) => ({
+    'Unique ID': s.uniqueId,
+    Timestamp: s.timestamp || '',
+    'Full Name': s.studentName,
+    Programme: s.programme || '',
+    Email: s.email || '',
+    Phone: s.phone || '',
+    College: s.collegeName,
+    Department: s.department || '',
+    Year: s.year || '',
+    'Payment Date': s.paymentDate || '',
+    'Transaction ID': s.transactionId || '',
+    Event: s.eventName || '',
+    'Payment Proof': s.paymentProof || '',
+  })
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(students.map(mapStudentRow)),
+    'Master Sheet'
+  )
+
+  const updateRows = updates.map((u, idx) => ({
+    'S.No': idx + 1,
+    Action: u.actionType || 'UPDATED',
+    'Unique ID': u.uniqueId,
+    'Full Name': u.studentName,
+    College: u.collegeName,
+    Event: u.eventName || '',
+    Details: (u.changes || [])
+      .map((c) => `${c.field}: ${c.oldValue} -> ${c.newValue}`)
+      .join(' | '),
+    'Updated By': u.updatedBy || '',
+    'Updated At': formatDateTime(u.updatedAt),
+  }))
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(updateRows), 'Updated Records')
+
+  // Separate sheet per Event
+  const byEvent = new Map()
+  students.forEach((s) => {
+    const key = s.eventName || 'Unassigned'
+    if (!byEvent.has(key)) byEvent.set(key, [])
+    byEvent.get(key).push(s)
+  })
+
+  const usedNames = new Set(['Master Sheet', 'Updated Records'])
+  byEvent.forEach((list, eventName) => {
+    let sheetName = eventName.replace(/[\\/?*[\]:]/g, '').slice(0, 28).trim() || 'Event'
+    let counter = 2
+    while (usedNames.has(sheetName)) {
+      sheetName = `${sheetName.slice(0, 24)}_${counter}`
+      counter += 1
+    }
+    usedNames.add(sheetName)
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(list.map(mapStudentRow)), sheetName)
+  })
+
+  XLSX.writeFile(wb, 'SYNORA_All_Registration_Sheets.xlsx')
 }
 
 export async function lookupStudentByUniqueId(rawId) {

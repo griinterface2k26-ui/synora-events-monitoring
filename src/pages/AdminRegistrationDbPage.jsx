@@ -15,6 +15,7 @@ import {
   deleteStudentRegistration,
   downloadRegistrationExcelTemplate,
   EXCEL_TEMPLATE_COLUMNS,
+  exportAllSheetsWorkbook,
   exportRegistrationSheetToExcel,
   exportUpdatedRecordsToExcel,
   importRegistrationStudents,
@@ -108,6 +109,16 @@ export function AdminRegistrationDbPage() {
     })
   }, [updates, search])
 
+  const studentsByEvent = useMemo(() => {
+    const map = new Map()
+    filteredStudents.forEach((s) => {
+      const key = s.eventName || 'Unassigned Event'
+      if (!map.has(key)) map.set(key, [])
+      map.get(key).push(s)
+    })
+    return Array.from(map.entries())
+  }, [filteredStudents])
+
   const handleSaveStudent = async (values) => {
     setBusy(true)
     try {
@@ -134,8 +145,11 @@ export function AdminRegistrationDbPage() {
   const handleExcelImport = async (rows) => {
     setBusy(true)
     try {
-      const count = await importRegistrationStudents(rows)
-      toast.success('Excel Imported', `${count} student(s) imported with unique IDs.`)
+      const count = await importRegistrationStudents(rows, user?.email)
+      toast.success(
+        'Excel Imported',
+        `${count} student(s) synced across Master, Event-Wise, Colleges & Coordinator Lookup.`
+      )
       setImportOpen(false)
     } catch (err) {
       toast.error('Import Failed', err?.message || 'Unable to import Excel records.')
@@ -355,7 +369,17 @@ export function AdminRegistrationDbPage() {
             }`}
           >
             <Database className="h-4 w-4" />
-            Master Registration Sheet ({students.length})
+            Master Sheet ({students.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('events')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              tab === 'events' ? 'bg-navy text-white shadow-xs' : 'text-slate-600 hover:bg-white/70 hover:text-navy'
+            }`}
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Event-Wise Sheets ({studentsByEvent.length})
           </button>
           <button
             type="button"
@@ -379,27 +403,38 @@ export function AdminRegistrationDbPage() {
           </button>
         </div>
 
-        {tab === 'master' && students.length > 0 && (
-          <button
-            type="button"
-            onClick={() => exportRegistrationSheetToExcel(filteredStudents)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
-          >
-            <Download className="h-4 w-4 text-emerald-600" />
-            Export Master Sheet (.xlsx)
-          </button>
-        )}
-
-        {tab === 'updated' && updates.length > 0 && (
-          <button
-            type="button"
-            onClick={() => exportUpdatedRecordsToExcel(filteredUpdates)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
-          >
-            <Download className="h-4 w-4 text-emerald-600" />
-            Export Updated Sheet (.xlsx)
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {students.length > 0 && (
+            <button
+              type="button"
+              onClick={() => exportAllSheetsWorkbook(students, updates)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-navy-light"
+            >
+              <Download className="h-4 w-4 text-gold" />
+              Export All Sheets (.xlsx)
+            </button>
+          )}
+          {tab === 'master' && students.length > 0 && (
+            <button
+              type="button"
+              onClick={() => exportRegistrationSheetToExcel(filteredStudents)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4 text-emerald-600" />
+              Export Master Sheet
+            </button>
+          )}
+          {tab === 'updated' && updates.length > 0 && (
+            <button
+              type="button"
+              onClick={() => exportUpdatedRecordsToExcel(filteredUpdates)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4 text-emerald-600" />
+              Export Updated Sheet
+            </button>
+          )}
+        </div>
       </div>
 
       {tab === 'master' && (
@@ -434,6 +469,43 @@ export function AdminRegistrationDbPage() {
             emptyTitle="No students in Registration Database yet"
             emptyDescription="Add students manually or import your Excel registration sheet. Every student receives a Unique ID."
           />
+        </div>
+      )}
+
+      {tab === 'events' && (
+        <div className="space-y-6">
+          {studentsByEvent.length === 0 ? (
+            <DataTable
+              columns={masterColumns}
+              data={[]}
+              emptyTitle="No event-wise sheets yet"
+              emptyDescription="Import an Excel sheet or add a student to automatically generate event-wise sheets."
+            />
+          ) : (
+            studentsByEvent.map(([eventName, eventStudents]) => (
+              <div key={eventName} className="space-y-3">
+                <div className="saas-card flex items-center justify-between rounded-2xl px-5 py-3.5">
+                  <div>
+                    <h2 className="font-display text-base font-bold text-navy">{eventName}</h2>
+                    <p className="text-xs text-slate-600">{eventStudents.length} registered student(s)</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => exportRegistrationSheetToExcel(eventStudents)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5 text-emerald-600" />
+                    Export Event Sheet
+                  </button>
+                </div>
+                <DataTable
+                  columns={masterColumns}
+                  data={eventStudents}
+                  rowKey={(r) => r.uniqueId || r.id}
+                />
+              </div>
+            ))
+          )}
         </div>
       )}
 
