@@ -46,7 +46,7 @@ export function SubmissionPreviewModal({
             </div>
           )}
           <div className="rounded-xl bg-slate-50 p-3">
-            <dt className="text-xs font-medium text-slate-500">Participant Name</dt>
+            <dt className="text-xs font-medium text-slate-500">Team / Participant Name</dt>
             <dd className="mt-0.5 font-semibold text-navy">{data.participantName}</dd>
           </div>
           <div className="rounded-xl bg-slate-50 p-3">
@@ -75,13 +75,13 @@ export function SubmissionPreviewModal({
               <dd className="mt-1 text-navy">
                 {data.teamName && <p className="font-semibold">Team: {data.teamName}</p>}
                 {data.teamMembers?.length > 0 && (
-                  <ul className="mt-1 list-disc pl-5 text-xs text-slate-700">
+                  <ol className="mt-1 list-decimal pl-5 text-xs text-slate-700 space-y-0.5">
                     {data.teamMembers.map((m, i) => (
                       <li key={i}>
-                        {m.name} {m.registrationId ? `(${m.registrationId})` : ''}
+                        Team Member {i + 1}: {m.name} {m.registrationId ? `(${m.registrationId})` : ''}
                       </li>
                     ))}
-                  </ul>
+                  </ol>
                 )}
               </dd>
             </div>

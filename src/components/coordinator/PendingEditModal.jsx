@@ -87,11 +87,11 @@ export function PendingEditModal({ open, winner, colleges = [], loading, onSave,
             </FormField>
           </div>
 
-          <FormField label="Participant Name" required error={errors.participantName?.message}>
+          <FormField label="Team / Participant Name" required error={errors.participantName?.message}>
             <input
               type="text"
               className={inputClass}
-              {...register('participantName', { required: 'Participant name is required' })}
+              {...register('participantName', { required: 'Team / Participant name is required' })}
             />
           </FormField>
 
@@ -109,39 +109,41 @@ export function PendingEditModal({ open, winner, colleges = [], loading, onSave,
             </datalist>
           </FormField>
 
-          <FormField label="Team Name (Optional)">
-            <input type="text" className={inputClass} {...register('teamName')} />
-          </FormField>
-
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-sm font-medium text-navy">Team Members</label>
+              <label className="text-sm font-medium text-navy">
+                Team Members ({fields.length}/10 max)
+              </label>
               <button
                 type="button"
+                disabled={fields.length >= 10}
                 onClick={() => append({ name: '', registrationId: '' })}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-royal hover:bg-blue-50"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-royal hover:bg-blue-50 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" /> Add Member
               </button>
             </div>
             {fields.map((field, index) => (
-              <div key={field.id} className="flex gap-2">
+              <div key={field.id} className="flex gap-2 items-center">
+                <span className="shrink-0 text-xs font-bold text-navy w-24">
+                  Member {index + 1}
+                </span>
                 <input
                   type="text"
-                  placeholder="Member name"
+                  placeholder={`Team Member ${index + 1} name`}
                   className={inputClass}
                   {...register(`teamMembers.${index}.name`)}
                 />
                 <input
                   type="text"
                   placeholder="Reg ID (opt)"
-                  className={`${inputClass} max-w-[140px] font-mono uppercase`}
+                  className={`${inputClass} max-w-[130px] font-mono uppercase`}
                   {...register(`teamMembers.${index}.registrationId`)}
                 />
                 <button
                   type="button"
                   onClick={() => remove(index)}
-                  className="rounded-xl border border-slate-200 px-2.5 text-red-500 hover:bg-red-50"
+                  className="rounded-xl border border-slate-200 px-2.5 py-2.5 text-red-500 hover:bg-red-50"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>

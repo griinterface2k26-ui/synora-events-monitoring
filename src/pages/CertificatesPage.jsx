@@ -72,14 +72,14 @@ export function CertificatesPage() {
     },
     {
       key: 'participantName',
-      header: 'Verified Certificate Name',
+      header: 'Team / Verified Certificate Name',
       render: (r) => (
         <div>
           <p className="font-bold text-navy tracking-wide">{r.participantName}</p>
           {r.teamName && <p className="text-xs text-royal font-medium">Team: {r.teamName}</p>}
           {r.teamMembers?.length > 0 && (
             <p className="mt-0.5 text-xs text-slate-600">
-              Members: {r.teamMembers.map((m) => m.name).join(', ')}
+              Members: {r.teamMembers.map((m, i) => `${i + 1}. ${m.name}`).join(', ')}
             </p>
           )}
         </div>

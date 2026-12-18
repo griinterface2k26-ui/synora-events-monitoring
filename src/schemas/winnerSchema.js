@@ -16,8 +16,8 @@ export const winnerSubmissionSchema = z
     participantName: z
       .string()
       .trim()
-      .min(2, 'Participant name must be at least 2 characters.')
-      .max(120, 'Participant name is too long.'),
+      .min(2, 'Team / Participant name must be at least 2 characters.')
+      .max(120, 'Team / Participant name is too long.'),
     collegeName: z
       .string()
       .trim()
@@ -34,6 +34,7 @@ export const winnerSubmissionSchema = z
           registrationId: z.string().trim().max(40).optional().or(z.literal('')),
         })
       )
+      .max(10, 'Maximum 10 team members allowed.')
       .optional()
       .default([]),
     coordinatorName: z
@@ -45,8 +46,6 @@ export const winnerSubmissionSchema = z
   })
   .superRefine((data, ctx) => {
     const seenNames = new Set()
-    const primaryName = sanitizeText(data.participantName).toLowerCase()
-    if (primaryName) seenNames.add(primaryName)
 
     data.teamMembers.forEach((member, idx) => {
       const normalized = sanitizeText(member.name).toLowerCase()
@@ -64,7 +63,7 @@ export const winnerSubmissionSchema = z
 
 export const pendingWinnerEditSchema = z
   .object({
-    participantName: z.string().trim().min(2, 'Participant name is required.').max(120),
+    participantName: z.string().trim().min(2, 'Team / Participant name is required.').max(120),
     registrationId: z
       .string()
       .trim()
@@ -82,14 +81,13 @@ export const pendingWinnerEditSchema = z
           registrationId: z.string().trim().max(40).optional().or(z.literal('')),
         })
       )
+      .max(10, 'Maximum 10 team members allowed.')
       .optional()
       .default([]),
     remarks: z.string().trim().max(300).optional().or(z.literal('')),
   })
   .superRefine((data, ctx) => {
     const seen = new Set()
-    const primary = sanitizeText(data.participantName).toLowerCase()
-    if (primary) seen.add(primary)
     data.teamMembers.forEach((m, idx) => {
       const n = sanitizeText(m.name).toLowerCase()
       if (!n) return

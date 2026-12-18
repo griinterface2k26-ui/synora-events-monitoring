@@ -52,10 +52,14 @@ describe('EventSync Validation Schemas', () => {
     expect(parsed.error.issues.some((i) => i.message.includes('Duplicate team member'))).toBe(true)
   })
 
-  it('rejects teammate matching primary participant name', () => {
+  it('enforces maximum 10 team members', () => {
+    const elevenMembers = Array.from({ length: 11 }, (_, i) => ({
+      name: `Member ${i + 1}`,
+      registrationId: '',
+    }))
     const parsed = winnerSubmissionSchema.safeParse({
       ...validPayload,
-      teamMembers: [{ name: 'Arun Kumar', registrationId: 'ICM26-001' }],
+      teamMembers: elevenMembers,
     })
     expect(parsed.success).toBe(false)
   })
