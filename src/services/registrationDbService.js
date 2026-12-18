@@ -1064,13 +1064,13 @@ export function buildGoogleSheetCsvUrl(rawUrl) {
     return `${trimmed}${sep}output=csv`
   }
 
-  // Standard Google Sheet URL: https://docs.google.com/spreadsheets/d/<ID>/edit#gid=0
+  // Standard Google Sheet URL: use gviz/tq?tqx=out:csv (supports browser CORS when shared)
   const idMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/)
   if (idMatch) {
     const sheetId = idMatch[1]
     const gidMatch = trimmed.match(/[?&#]gid=(\d+)/)
     const gidParam = gidMatch ? `&gid=${gidMatch[1]}` : ''
-    return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv${gidParam}`
+    return `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv${gidParam}`
   }
 
   return trimmed
@@ -1114,10 +1114,17 @@ export async function syncFromCloudSheet(rawUrl, existingStudents = [], adminEma
   const csvUrl = buildGoogleSheetCsvUrl(rawUrl)
   if (!csvUrl) throw new Error('Please enter a valid Google Sheet or CSV URL.')
 
-  const res = await fetch(csvUrl, { cache: 'no-store' })
+  let res
+  try {
+    res = await fetch(csvUrl, { cache: 'no-store' })
+  } catch {
+    throw new Error(
+      'Browser blocked access to the Google Sheet (CORS / Restricted). In Google Sheets, click Share → "Anyone with the link (Viewer)" OR File → Share → Publish to web → CSV and paste that link.'
+    )
+  }
   if (!res.ok) {
     throw new Error(
-      `Failed to fetch Cloud Sheet (HTTP ${res.status}). Make sure the Google Sheet is shared as "Anyone with the link (Viewer)" or "Published to web as CSV".`
+      `Google Sheet returned HTTP ${res.status} (${res.status === 401 || res.status === 403 ? 'Restricted' : 'Error'}). Open your Google Sheet → Share → change "Restricted" to "Anyone with the link (Viewer)" (or File → Share → Publish to web → CSV).`
     )
   }
 
