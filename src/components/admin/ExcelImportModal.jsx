@@ -123,14 +123,29 @@ export function ExcelImportModal({ open, existingIds, existingStudents = [], loa
 
         {parsed && (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+              {parsed.sheetsScanned > 1 && (
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">
+                  {parsed.sheetsScanned} sheets analyzed
+                </span>
+              )}
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-emerald-700">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                {parsed.validRows.length} valid student(s) ready to import
+                {parsed.addedCount ?? parsed.validRows.length} new to add
               </span>
+              {(parsed.updatedCount || 0) > 0 && (
+                <span className="rounded-full bg-blue-50 px-3 py-1 text-royal">
+                  {parsed.updatedCount} existing to update
+                </span>
+              )}
+              {(parsed.unchangedCount || 0) > 0 && (
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">
+                  {parsed.unchangedCount} already up-to-date
+                </span>
+              )}
               {parsed.invalidRows.length > 0 && (
                 <span className="rounded-full bg-amber-50 px-3 py-1 text-amber-800">
-                  {parsed.invalidRows.length} row(s) skipped (missing Student Name or College)
+                  {parsed.invalidRows.length} skipped (missing fields / duplicate Phone or Txn ID)
                 </span>
               )}
             </div>
@@ -140,6 +155,7 @@ export function ExcelImportModal({ open, existingIds, existingStudents = [], loa
                 <table className="min-w-full text-left text-xs">
                   <thead className="bg-slate-50 font-bold text-slate-600">
                     <tr>
+                      <th className="px-3 py-2">Action</th>
                       <th className="px-3 py-2">Unique ID</th>
                       <th className="px-3 py-2">Student Name</th>
                       <th className="px-3 py-2">College</th>
@@ -149,6 +165,17 @@ export function ExcelImportModal({ open, existingIds, existingStudents = [], loa
                   <tbody className="divide-y divide-slate-100">
                     {parsed.validRows.slice(0, 15).map((r) => (
                       <tr key={r.uniqueId}>
+                        <td className="px-3 py-1.5">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              r._action === 'UPDATE'
+                                ? 'bg-blue-50 text-royal'
+                                : 'bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            {r._action === 'UPDATE' ? 'UPDATE' : 'NEW'}
+                          </span>
+                        </td>
                         <td className="px-3 py-1.5 font-mono font-semibold text-navy">{r.uniqueId}</td>
                         <td className="px-3 py-1.5 font-medium text-navy">{r.studentName}</td>
                         <td className="px-3 py-1.5 text-slate-600">{r.collegeName}</td>
@@ -159,7 +186,7 @@ export function ExcelImportModal({ open, existingIds, existingStudents = [], loa
                 </table>
                 {parsed.validRows.length > 15 && (
                   <p className="bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500">
-                    Showing first 15 of {parsed.validRows.length} students...
+                    Showing first 15 of {parsed.validRows.length} rows...
                   </p>
                 )}
               </div>
@@ -181,7 +208,7 @@ export function ExcelImportModal({ open, existingIds, existingStudents = [], loa
             onClick={handleConfirm}
             className="rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
           >
-            {loading ? 'Importing...' : `Import ${parsed?.validRows?.length || 0} Student(s)`}
+            {loading ? 'Syncing...' : `Apply ${parsed?.validRows?.length || 0} Change(s)`}
           </button>
         </div>
       </div>

@@ -352,61 +352,242 @@ export async function deleteStudentRegistration(uniqueId) {
   await batch.commit()
 }
 
+const HEADER_SCORE_KEYS = [
+  'name',
+  'student',
+  'participant',
+  'college',
+  'institution',
+  'phone',
+  'mobile',
+  'contact',
+  'email',
+  'mail',
+  'event',
+  'transaction',
+  'txn',
+  'utr',
+  'department',
+  'dept',
+  'programme',
+  'program',
+  'year',
+  'timestamp',
+  'uniqueid',
+  'regid',
+]
+
+function extractRowsFromSheet(sheet, sheetName = '') {
+  const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })
+  if (!matrix.length) return []
+
+  let headerRowIdx = 0
+  let bestScore = -1
+  const scanLimit = Math.min(matrix.length, 15)
+
+  for (let r = 0; r < scanLimit; r += 1) {
+    const row = matrix[r] || []
+    let score = 0
+    row.forEach((cell) => {
+      const key = String(cell || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '')
+      if (!key) return
+      if (HEADER_SCORE_KEYS.some((kw) => key === kw || key.includes(kw))) {
+        score += 1
+      }
+    })
+    if (score > bestScore) {
+      bestScore = score
+      headerRowIdx = r
+    }
+  }
+
+  if (bestScore < 1) headerRowIdx = 0
+  const headers = (matrix[headerRowIdx] || []).map((h, i) =>
+    String(h || '').trim() || `col_${i + 1}`
+  )
+
+  const rows = []
+  for (let r = headerRowIdx + 1; r < matrix.length; r += 1) {
+    const arr = matrix[r] || []
+    const hasValue = arr.some((c) => String(c ?? '').trim() !== '')
+    if (!hasValue) continue
+    const obj = { __sheetName: sheetName, __rowNumber: r + 1 }
+    headers.forEach((h, i) => {
+      obj[h] = arr[i] ?? ''
+    })
+    rows.push(obj)
+  }
+  return rows
+}
+
+function pickField(norm, exactAliases, partialKeywords = []) {
+  for (const alias of exactAliases) {
+    if (norm[alias] !== undefined && String(norm[alias]).trim() !== '') {
+      return norm[alias]
+    }
+  }
+  if (partialKeywords.length > 0) {
+    const entries = Object.entries(norm)
+    for (const kw of partialKeywords) {
+      const found = entries.find(
+        ([k, v]) => !k.startsWith('__') && k.includes(kw) && String(v).trim() !== ''
+      )
+      if (found) return found[1]
+    }
+  }
+  return ''
+}
+
+function detectCellByPattern(rowValues, regex) {
+  for (const val of rowValues) {
+    const s = String(val ?? '').trim()
+    if (s && regex.test(s)) return s
+  }
+  return ''
+}
+
 export function parseRegistrationSheetRows(rawRows, existingStudents = [], existingIdsOverride = null) {
   const usedIds = new Set(
     existingIdsOverride || existingStudents.map((s) => s.uniqueId || s.id).filter(Boolean)
   )
-  const usedPhones = new Set(existingStudents.map((s) => normalizePhone(s.phone)).filter(Boolean))
-  const usedTxns = new Set(
-    existingStudents.map((s) => normalizeTransactionId(s.transactionId)).filter(Boolean)
-  )
+  const byId = new Map()
+  const byPhone = new Map()
+  const byTxn = new Map()
+
+  existingStudents.forEach((s) => {
+    const uid = s.uniqueId || s.id
+    if (uid) byId.set(uid, s)
+    const np = normalizePhone(s.phone)
+    if (np) byPhone.set(np, s)
+    const nt = normalizeTransactionId(s.transactionId)
+    if (nt) byTxn.set(nt, s)
+  })
+
+  const seenUploadPhones = new Set()
+  const seenUploadTxns = new Set()
   const knownColleges = existingStudents.map((s) => s.collegeName).filter(Boolean)
 
   const validRows = []
   const invalidRows = []
+  let addedCount = 0
+  let updatedCount = 0
+  let unchangedCount = 0
   let seqCounter = usedIds.size + 1
 
   rawRows.forEach((row, index) => {
     const norm = {}
+    const rowValues = []
     Object.entries(row).forEach(([k, v]) => {
+      if (k.startsWith('__')) return
+      rowValues.push(v)
       norm[String(k).trim().toLowerCase().replace(/[^a-z0-9]/g, '')] = v ?? ''
     })
+    const rowNum = row.__rowNumber || index + 2
+    const sheetName = String(row.__sheetName || '').trim()
 
-    const studentName = String(norm.fullname || norm.studentname || norm.name || norm.participantname || '').trim()
-    const rawCollege = String(norm.college || norm.collegename || norm.institution || '').trim()
-    const rawUniqueId = String(norm.uniqueid || norm.registrationid || norm.regid || norm.id || '').trim()
-    const timestamp = formatExcelDateValue(norm.timestamp)
-    const programme = String(norm.programme || norm.program || '').trim()
-    const department = String(norm.department || norm.dept || norm.course || '').trim()
-    const year = String(norm.year || norm.yearofstudy || '').trim()
-    const paymentDate = formatExcelDateValue(norm.paymentdate)
-    const transactionId = String(norm.transactionid || norm.txnid || '').trim()
-    const eventName = String(norm.event || norm.eventname || '').trim()
-    const paymentProof = String(norm.paymentproof || '').trim()
-    const teamName = String(norm.teamname || norm.team || '').trim()
-    const phone = String(norm.phone || norm.mobile || norm.contact || '').trim()
-    const email = String(norm.email || norm.mail || '').trim()
+    const studentName = String(
+      pickField(
+        norm,
+        ['fullname', 'studentname', 'name', 'participantname', 'candidatename', 'candidate', 'applicantname', 'membername', 'leadername', 'teamleader'],
+        ['studentname', 'participantname', 'fullname']
+      )
+    ).trim()
+
+    const rawCollege = String(
+      pickField(
+        norm,
+        ['college', 'collegename', 'nameofcollege', 'nameofthecollege', 'institution', 'institutionname', 'university', 'campus', 'organization', 'org'],
+        ['college', 'institution']
+      )
+    ).trim()
+
+    const rawUniqueId = String(
+      pickField(norm, ['uniqueid', 'registrationid', 'regid', 'studentid', 'synoraid', 'id'])
+    ).trim()
+    const timestamp = formatExcelDateValue(pickField(norm, ['timestamp', 'submittedat', 'date']))
+    const programme = String(
+      pickField(norm, ['programme', 'program', 'degree', 'course', 'qualification'], ['program'])
+    ).trim()
+    const department = String(
+      pickField(norm, ['department', 'dept', 'branch', 'stream', 'specialization', 'major'], ['depart', 'dept'])
+    ).trim()
+    const year = String(
+      pickField(norm, ['year', 'yearofstudy', 'studyyear', 'semester', 'sem'])
+    ).trim()
+    const paymentDate = formatExcelDateValue(
+      pickField(norm, ['paymentdate', 'dateofpayment', 'paiddate', 'txndate'], ['paymentdate'])
+    )
+    const transactionId = String(
+      pickField(
+        norm,
+        ['transactionid', 'txnid', 'utr', 'utrno', 'utrnumber', 'referenceno', 'referencenumber', 'refno', 'paymentid', 'paymentref', 'upiid', 'upiref', 'gpayref'],
+        ['transaction', 'txn', 'utr']
+      )
+    ).trim()
+
+    let eventName = String(
+      pickField(
+        norm,
+        ['event', 'eventname', 'events', 'selectedevent', 'competition', 'participatingevent', 'registeredevent', 'eventsparticipated'],
+        ['event']
+      )
+    ).trim()
+    if (!eventName && sheetName && !/^(sheet\d+|master|registrations|all|data|form responses)/i.test(sheetName)) {
+      eventName = sheetName
+    }
+
+    let paymentProof = String(
+      pickField(
+        norm,
+        ['paymentproof', 'proof', 'screenshot', 'receipt', 'paymentscreenshot', 'uploadpaymentproof', 'receipturl'],
+        ['proof', 'receipt', 'screenshot']
+      )
+    ).trim()
+    if (!paymentProof) {
+      paymentProof = detectCellByPattern(rowValues, /^https?:\/\/\S+$/i)
+    }
+
+    const teamName = String(pickField(norm, ['teamname', 'team', 'groupname'])).trim()
+
+    let phone = String(
+      pickField(
+        norm,
+        ['phone', 'phonenumber', 'mobile', 'mobileno', 'mobilenumber', 'contact', 'contactno', 'contactnumber', 'whatsapp', 'whatsappno', 'whatsappnumber', 'tel', 'cell'],
+        ['phone', 'mobile', 'whatsapp']
+      )
+    ).trim()
+    if (!phone) {
+      phone = detectCellByPattern(rowValues, /^(?:\+?91[\s-]?)?[6-9]\d{9}$/)
+    }
+
+    let email = String(
+      pickField(norm, ['email', 'emailid', 'emailaddress', 'mail', 'gmail'], ['email', 'mail'])
+    ).trim()
+    if (!email) {
+      email = detectCellByPattern(rowValues, /^[^\s@]+@[^\s@]+\.[^\s@]+$/)
+    }
 
     if (!studentName || !rawCollege) {
-      invalidRows.push({ rowNumber: index + 2, reason: 'Missing Full Name or College' })
+      invalidRows.push({ rowNumber: rowNum, reason: 'Missing Full Name or College' })
       return
     }
 
     const normPhone = normalizePhone(phone)
-    if (normPhone && usedPhones.has(normPhone)) {
+    const normTxn = normalizeTransactionId(transactionId)
+
+    // Block duplicates within the same uploaded Excel/Sheet
+    if (normPhone && seenUploadPhones.has(normPhone)) {
       invalidRows.push({
-        rowNumber: index + 2,
-        reason: `Duplicate Mobile Number (${phone})`,
+        rowNumber: rowNum,
+        reason: `Duplicate Mobile Number in sheet (${phone})`,
         isDuplicate: true,
       })
       return
     }
-
-    const normTxn = normalizeTransactionId(transactionId)
-    if (normTxn && usedTxns.has(normTxn)) {
+    if (normTxn && seenUploadTxns.has(normTxn)) {
       invalidRows.push({
-        rowNumber: index + 2,
-        reason: `Duplicate Transaction ID (${transactionId})`,
+        rowNumber: rowNum,
+        reason: `Duplicate Transaction ID in sheet (${transactionId})`,
         isDuplicate: true,
       })
       return
@@ -417,7 +598,89 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
       knownColleges.push(collegeName)
     }
 
-    let uniqueId = normalizeRegistrationId(rawUniqueId)
+    // Check if this row matches an existing student in the DB (to UPDATE instead of skipping)
+    const candidateId = normalizeRegistrationId(rawUniqueId)
+    const matchedExisting =
+      (candidateId && byId.get(candidateId)) ||
+      (normTxn && byTxn.get(normTxn)) ||
+      (normPhone && byPhone.get(normPhone)) ||
+      null
+
+    if (matchedExisting) {
+      const existingUid = matchedExisting.uniqueId || matchedExisting.id
+      // Ensure updated phone/txn does not collide with a DIFFERENT existing student
+      const phoneOwner = normPhone ? byPhone.get(normPhone) : null
+      if (phoneOwner && (phoneOwner.uniqueId || phoneOwner.id) !== existingUid) {
+        invalidRows.push({
+          rowNumber: rowNum,
+          reason: `Mobile Number (${phone}) belongs to another student (${phoneOwner.uniqueId})`,
+          isDuplicate: true,
+        })
+        return
+      }
+      const txnOwner = normTxn ? byTxn.get(normTxn) : null
+      if (txnOwner && (txnOwner.uniqueId || txnOwner.id) !== existingUid) {
+        invalidRows.push({
+          rowNumber: rowNum,
+          reason: `Transaction ID (${transactionId}) belongs to another student (${txnOwner.uniqueId})`,
+          isDuplicate: true,
+        })
+        return
+      }
+
+      const merged = {
+        uniqueId: existingUid,
+        timestamp: timestamp || matchedExisting.timestamp || '',
+        studentName: sanitizeText(studentName) || matchedExisting.studentName || '',
+        programme: sanitizeText(programme) || matchedExisting.programme || '',
+        email: sanitizeText(email) || matchedExisting.email || '',
+        phone: sanitizeText(phone) || matchedExisting.phone || '',
+        collegeName: collegeName || matchedExisting.collegeName || '',
+        department: sanitizeText(department) || matchedExisting.department || '',
+        year: sanitizeText(year) || matchedExisting.year || '',
+        paymentDate: paymentDate || matchedExisting.paymentDate || '',
+        transactionId: sanitizeText(transactionId) || matchedExisting.transactionId || '',
+        eventName: sanitizeText(eventName) || matchedExisting.eventName || '',
+        paymentProof: paymentProof || matchedExisting.paymentProof || '',
+        teamName: sanitizeText(teamName) || matchedExisting.teamName || '',
+      }
+
+      const changes = []
+      const trackedFields = [
+        ['studentName', 'Student Name'],
+        ['programme', 'Programme'],
+        ['email', 'Email'],
+        ['phone', 'Phone'],
+        ['collegeName', 'College'],
+        ['department', 'Department'],
+        ['year', 'Year'],
+        ['paymentDate', 'Payment Date'],
+        ['transactionId', 'Transaction ID'],
+        ['eventName', 'Event'],
+        ['paymentProof', 'Payment Proof'],
+        ['teamName', 'Team Name'],
+      ]
+      trackedFields.forEach(([key, label]) => {
+        const oldVal = String(matchedExisting[key] || '')
+        const newVal = String(merged[key] || '')
+        if (oldVal !== newVal) {
+          changes.push({ field: label, oldValue: oldVal || '—', newValue: newVal || '—' })
+        }
+      })
+
+      if (normPhone) seenUploadPhones.add(normPhone)
+      if (normTxn) seenUploadTxns.add(normTxn)
+
+      if (changes.length > 0) {
+        validRows.push({ ...merged, _action: 'UPDATE', _changes: changes })
+        updatedCount += 1
+      } else {
+        unchangedCount += 1
+      }
+      return
+    }
+
+    let uniqueId = candidateId
     if (!uniqueId || usedIds.has(uniqueId)) {
       uniqueId = generateSequentialUniqueId(usedIds, seqCounter)
       seqCounter += 1
@@ -425,9 +688,10 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
       usedIds.add(uniqueId)
     }
 
-    if (normPhone) usedPhones.add(normPhone)
-    if (normTxn) usedTxns.add(normTxn)
+    if (normPhone) seenUploadPhones.add(normPhone)
+    if (normTxn) seenUploadTxns.add(normTxn)
 
+    addedCount += 1
     validRows.push({
       uniqueId,
       timestamp,
@@ -443,10 +707,11 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
       eventName: sanitizeText(eventName),
       paymentProof,
       teamName: sanitizeText(teamName),
+      _action: 'ADD',
     })
   })
 
-  return { validRows, invalidRows }
+  return { validRows, invalidRows, addedCount, updatedCount, unchangedCount }
 }
 
 export function parseRegistrationExcelFile(file, existingIds = new Set(), existingStudents = []) {
@@ -455,13 +720,17 @@ export function parseRegistrationExcelFile(file, existingIds = new Set(), existi
     reader.onload = (e) => {
       try {
         const workbook = XLSX.read(new Uint8Array(e.target.result), { type: 'array' })
-        const firstSheet = workbook.SheetNames[0]
-        if (!firstSheet) {
+        if (!workbook.SheetNames.length) {
           reject(new Error('Excel file has no sheets.'))
           return
         }
-        const rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet], { defval: '' })
-        resolve(parseRegistrationSheetRows(rawRows, existingStudents, existingIds))
+        const allRawRows = []
+        workbook.SheetNames.forEach((sheetName) => {
+          const rows = extractRowsFromSheet(workbook.Sheets[sheetName], sheetName)
+          allRawRows.push(...rows)
+        })
+        const result = parseRegistrationSheetRows(allRawRows, existingStudents, existingIds)
+        resolve({ ...result, sheetsScanned: workbook.SheetNames.length })
       } catch (err) {
         reject(err)
       }
@@ -496,13 +765,14 @@ export async function importRegistrationStudents(rows, adminEmail = 'Admin') {
   for (let i = 0; i < rows.length; i += 100) {
     const batch = writeBatch(db)
     const slice = rows.slice(i, i + 100)
-    slice.forEach((student) => {
+    slice.forEach((rawStudent) => {
+      const { _action, _changes, ...student } = rawStudent
       const collegeId = `col-${slugifyId(student.collegeName)}`
       batch.set(
         doc(db, 'registrationDatabase', student.uniqueId),
         {
           ...student,
-          createdAt: now,
+          ...(_action === 'UPDATE' ? {} : { createdAt: now }),
           updatedAt: now,
         },
         { merge: true }
@@ -555,27 +825,51 @@ export async function importRegistrationStudents(rows, adminEmail = 'Admin') {
     await batch.commit()
   }
 
-  // Record bulk import entry in Updated / Activity Sheet
-  const logRef = doc(collection(db, 'registrationUpdates'))
-  const logBatch = writeBatch(db)
-  logBatch.set(logRef, {
-    updateId: logRef.id,
-    actionType: 'IMPORTED',
-    uniqueId: 'BULK-IMPORT',
-    studentName: `${rows.length} Students Imported`,
-    collegeName: `${uniqueColleges.size} College(s)`,
-    eventName: 'All Events',
-    changes: [
-      {
-        field: 'Excel Sheet Import',
-        oldValue: '—',
-        newValue: `${rows.length} students synced to Master, Event-Wise, Colleges & Coordinator Lookup`,
-      },
-    ],
-    updatedBy: adminEmail,
-    updatedAt: now,
-  })
-  await logBatch.commit()
+  // Log individual updates + bulk import summary to Updated Records Sheet
+  const updatedRows = rows.filter((r) => r._action === 'UPDATE')
+  const addedRows = rows.filter((r) => r._action !== 'UPDATE')
+
+  for (let i = 0; i < updatedRows.length; i += 400) {
+    const uBatch = writeBatch(db)
+    updatedRows.slice(i, i + 400).forEach((u) => {
+      const logRef = doc(collection(db, 'registrationUpdates'))
+      uBatch.set(logRef, {
+        updateId: logRef.id,
+        actionType: 'UPDATED',
+        uniqueId: u.uniqueId,
+        studentName: u.studentName,
+        collegeName: u.collegeName,
+        eventName: u.eventName || '',
+        changes: u._changes || [],
+        updatedBy: adminEmail,
+        updatedAt: now,
+      })
+    })
+    await uBatch.commit()
+  }
+
+  if (addedRows.length > 0) {
+    const logRef = doc(collection(db, 'registrationUpdates'))
+    const logBatch = writeBatch(db)
+    logBatch.set(logRef, {
+      updateId: logRef.id,
+      actionType: 'IMPORTED',
+      uniqueId: 'BULK-IMPORT',
+      studentName: `${addedRows.length} Students Added`,
+      collegeName: `${uniqueColleges.size} College(s)`,
+      eventName: 'All Events',
+      changes: [
+        {
+          field: 'Excel / Sheet Import',
+          oldValue: '—',
+          newValue: `${addedRows.length} new students synced to Master, Event-Wise, Colleges & Coordinator Lookup`,
+        },
+      ],
+      updatedBy: adminEmail,
+      updatedAt: now,
+    })
+    await logBatch.commit()
+  }
 
   return rows.length
 }
