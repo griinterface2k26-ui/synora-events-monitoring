@@ -1076,12 +1076,23 @@ export function buildGoogleSheetCsvUrl(rawUrl) {
   return trimmed
 }
 
+export const DEFAULT_CLOUD_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1etUH8Nx-TGdkXS7xZ7nijyHDjpxhcqc03XHgXnng9no/edit?usp=sharing'
+
 export function subscribeCloudSheetConfig(callback, onError) {
   if (!db) return () => {}
   return onSnapshot(
     doc(db, 'settings', 'cloudSheetSync'),
     (snap) => {
-      callback(snap.exists() ? snap.data() : null)
+      callback(
+        snap.exists()
+          ? snap.data()
+          : {
+              sheetUrl: DEFAULT_CLOUD_SHEET_URL,
+              autoSync: true,
+              intervalSeconds: 30,
+            }
+      )
     },
     onError
   )
