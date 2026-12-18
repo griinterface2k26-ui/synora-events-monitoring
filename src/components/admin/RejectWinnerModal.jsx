@@ -10,10 +10,6 @@ export function RejectWinnerModal({ open, winner, loading, onConfirm, onClose })
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    if (reason.trim().length < 3) {
-      setError('Please enter a rejection reason (at least 3 characters).')
-      return
-    }
     setError('')
     onConfirm(reason.trim())
     setReason('')
@@ -38,16 +34,16 @@ export function RejectWinnerModal({ open, winner, loading, onConfirm, onClose })
 
         <p className="mt-2 text-sm text-slate-600">
           Rejecting <strong>{winner.participantName}</strong> ({winner.prizePosition} –{' '}
-          {winner.subEventName}). The record will stay in history with your reason and free the prize slot.
+          {winner.eventName}). The record will stay in history and free the prize slot.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          <FormField label="Rejection Reason" required error={error}>
+          <FormField label="Rejection Reason (Optional)" error={error}>
             <textarea
               rows={3}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g., Incorrect registration ID or participant disqualified"
+              placeholder="Optional note (e.g., Incorrect details or participant disqualified)"
               className={inputClass}
             />
           </FormField>

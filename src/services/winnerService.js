@@ -469,10 +469,9 @@ export async function unpublishWinner(winner, adminEmail) {
   })
 }
 
-export async function rejectWinner(winner, rejectionReason, adminEmail) {
+export async function rejectWinner(winner, rejectionReason = '', adminEmail) {
   if (!db) throw new Error('Firebase is not configured.')
-  const reason = sanitizeText(rejectionReason)
-  if (reason.length < 3) throw new Error('Please provide a clear rejection reason.')
+  const reason = sanitizeText(rejectionReason || '')
 
   const winnerId = winner.winnerId || winner.id
   const winnerRef = doc(db, 'winners', winnerId)
