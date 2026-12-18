@@ -16,9 +16,15 @@ describe('EventSync Validation Schemas', () => {
     remarks: '',
   }
 
-  it('accepts a valid individual winner submission', () => {
+  it('accepts a valid individual winner submission (including optional blank registrationId)', () => {
     const parsed = winnerSubmissionSchema.safeParse(validPayload)
     expect(parsed.success).toBe(true)
+
+    const withoutRegId = winnerSubmissionSchema.safeParse({
+      ...validPayload,
+      registrationId: '',
+    })
+    expect(withoutRegId.success).toBe(true)
   })
 
   it('rejects empty participant names and invalid registration IDs', () => {

@@ -172,7 +172,7 @@ export function AdminWinnersPage() {
     {
       key: 'registrationId',
       header: 'Registration ID',
-      render: (r) => <span className="font-mono text-xs font-semibold text-navy">{r.registrationId}</span>,
+      render: (r) => <span className="font-mono text-xs font-semibold text-navy">{r.registrationId || '—'}</span>,
     },
     { key: 'collegeName', header: 'College' },
     {

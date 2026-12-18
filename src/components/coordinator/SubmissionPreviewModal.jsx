@@ -52,7 +52,7 @@ export function SubmissionPreviewModal({
           <div className="rounded-xl bg-slate-50 p-3">
             <dt className="text-xs font-medium text-slate-500">Registration ID</dt>
             <dd className="mt-0.5 font-mono font-semibold text-navy uppercase">
-              {data.registrationId}
+              {data.registrationId || '—'}
             </dd>
           </div>
           <div className="rounded-xl bg-slate-50 p-3 sm:col-span-2">

@@ -103,7 +103,6 @@ service cloud.firestore {
           && request.resource.data.participantName is string
           && request.resource.data.participantName.size() >= 2
           && request.resource.data.registrationId is string
-          && request.resource.data.registrationId.size() >= 3
           && request.resource.data.collegeName is string
           && request.resource.data.collegeName.size() >= 2
           && request.resource.data.prizePosition is string

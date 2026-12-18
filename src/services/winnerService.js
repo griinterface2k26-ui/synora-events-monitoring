@@ -116,16 +116,21 @@ export async function submitWinnerEntry(formValues, { coordinatorSession, event,
     'winnerSlots',
     buildWinnerSlotId(eventId, effectiveSubEventId, formValues.prizePosition)
   )
-  const lockRef = doc(
-    db,
-    'winnerParticipantLocks',
-    buildParticipantLockId(eventId, effectiveSubEventId, cleanRegId)
-  )
+  const lockRef = cleanRegId
+    ? doc(
+        db,
+        'winnerParticipantLocks',
+        buildParticipantLockId(eventId, effectiveSubEventId, cleanRegId)
+      )
+    : null
   const winnerRef = doc(collection(db, 'winners'))
   const auditRef = doc(collection(db, 'auditLogs'))
 
   await runTransaction(db, async (tx) => {
-    const [slotSnap, lockSnap] = await Promise.all([tx.get(slotRef), tx.get(lockRef)])
+    const [slotSnap, lockSnap] = await Promise.all([
+      tx.get(slotRef),
+      lockRef ? tx.get(lockRef) : Promise.resolve(null),
+    ])
 
     if (slotSnap.exists() && slotSnap.data().status !== WINNER_STATUS.REJECTED) {
       throw new Error(
@@ -133,7 +138,7 @@ export async function submitWinnerEntry(formValues, { coordinatorSession, event,
       )
     }
 
-    if (lockSnap.exists() && lockSnap.data().status !== WINNER_STATUS.REJECTED) {
+    if (lockSnap && lockSnap.exists() && lockSnap.data().status !== WINNER_STATUS.REJECTED) {
       throw new Error(
         `Registration ID "${cleanRegId}" already has an active winner entry in "${event.eventName}".`
       )
@@ -148,7 +153,7 @@ export async function submitWinnerEntry(formValues, { coordinatorSession, event,
       subEventId: effectiveSubEventId,
       subEventName: effectiveSubEventName,
       venue: subEvent?.venue || event.venue || '',
-      participantId: formValues.participantId || cleanRegId,
+      participantId: formValues.participantId || cleanRegId || winnerRef.id,
       participantName: cleanName,
       registrationId: cleanRegId,
       collegeName: cleanCollege,
@@ -176,12 +181,14 @@ export async function submitWinnerEntry(formValues, { coordinatorSession, event,
       status: WINNER_STATUS.PENDING,
       updatedAt: now,
     })
-    tx.set(lockRef, {
-      winnerId: winnerRef.id,
-      coordinatorId: coordinatorSession.coordinatorId,
-      status: WINNER_STATUS.PENDING,
-      updatedAt: now,
-    })
+    if (lockRef) {
+      tx.set(lockRef, {
+        winnerId: winnerRef.id,
+        coordinatorId: coordinatorSession.coordinatorId,
+        status: WINNER_STATUS.PENDING,
+        updatedAt: now,
+      })
+    }
     tx.set(auditRef, {
       logId: auditRef.id,
       action: 'SUBMIT_WINNER',
@@ -219,7 +226,8 @@ export async function updatePendingWinnerEntry(existingWinner, formValues, coord
   const winnerRef = doc(db, 'winners', winnerId)
   const auditRef = doc(collection(db, 'auditLogs'))
 
-  const newRegId = normalizeRegistrationId(formValues.registrationId)
+  const oldRegId = normalizeRegistrationId(existingWinner.registrationId || '')
+  const newRegId = normalizeRegistrationId(formValues.registrationId || '')
   const newPrize = formValues.prizePosition
   const oldSlotId = buildWinnerSlotId(
     existingWinner.eventId,
@@ -231,16 +239,12 @@ export async function updatePendingWinnerEntry(existingWinner, formValues, coord
     existingWinner.subEventId,
     newPrize
   )
-  const oldLockId = buildParticipantLockId(
-    existingWinner.eventId,
-    existingWinner.subEventId,
-    existingWinner.registrationId
-  )
-  const newLockId = buildParticipantLockId(
-    existingWinner.eventId,
-    existingWinner.subEventId,
-    newRegId
-  )
+  const oldLockId = oldRegId
+    ? buildParticipantLockId(existingWinner.eventId, existingWinner.subEventId, oldRegId)
+    : null
+  const newLockId = newRegId
+    ? buildParticipantLockId(existingWinner.eventId, existingWinner.subEventId, newRegId)
+    : null
 
   await runTransaction(db, async (tx) => {
     const freshSnap = await tx.get(winnerRef)
@@ -265,17 +269,21 @@ export async function updatePendingWinnerEntry(existingWinner, formValues, coord
     }
 
     if (oldLockId !== newLockId) {
-      const newLockSnap = await tx.get(doc(db, 'winnerParticipantLocks', newLockId))
-      if (newLockSnap.exists() && newLockSnap.data().status !== WINNER_STATUS.REJECTED) {
-        throw new Error(`Registration ID "${newRegId}" is already entered for this sub-event.`)
+      if (newLockId) {
+        const newLockSnap = await tx.get(doc(db, 'winnerParticipantLocks', newLockId))
+        if (newLockSnap.exists() && newLockSnap.data().status !== WINNER_STATUS.REJECTED) {
+          throw new Error(`Registration ID "${newRegId}" is already entered for this event.`)
+        }
+        tx.set(doc(db, 'winnerParticipantLocks', newLockId), {
+          winnerId,
+          coordinatorId: coordinatorSession.coordinatorId,
+          status: WINNER_STATUS.PENDING,
+          updatedAt: serverTimestamp(),
+        })
       }
-      tx.delete(doc(db, 'winnerParticipantLocks', oldLockId))
-      tx.set(doc(db, 'winnerParticipantLocks', newLockId), {
-        winnerId,
-        coordinatorId: coordinatorSession.coordinatorId,
-        status: WINNER_STATUS.PENDING,
-        updatedAt: serverTimestamp(),
-      })
+      if (oldLockId) {
+        tx.delete(doc(db, 'winnerParticipantLocks', oldLockId))
+      }
     }
 
     const updatedFields = {
@@ -323,11 +331,13 @@ export async function approveWinner(winner, adminEmail) {
     'winnerSlots',
     buildWinnerSlotId(winner.eventId, winner.subEventId, winner.prizePosition)
   )
-  const lockRef = doc(
-    db,
-    'winnerParticipantLocks',
-    buildParticipantLockId(winner.eventId, winner.subEventId, winner.registrationId)
-  )
+  const lockRef = winner.registrationId
+    ? doc(
+        db,
+        'winnerParticipantLocks',
+        buildParticipantLockId(winner.eventId, winner.subEventId, winner.registrationId)
+      )
+    : null
   const auditRef = doc(collection(db, 'auditLogs'))
 
   await runTransaction(db, async (tx) => {
@@ -348,7 +358,7 @@ export async function approveWinner(winner, adminEmail) {
       updatedAt: now,
     })
     tx.set(slotRef, { status: WINNER_STATUS.APPROVED, updatedAt: now }, { merge: true })
-    tx.set(lockRef, { status: WINNER_STATUS.APPROVED, updatedAt: now }, { merge: true })
+    if (lockRef) tx.set(lockRef, { status: WINNER_STATUS.APPROVED, updatedAt: now }, { merge: true })
     tx.set(auditRef, {
       logId: auditRef.id,
       action: 'APPROVE_WINNER',
@@ -371,11 +381,13 @@ export async function publishWinner(winner, adminEmail) {
     'winnerSlots',
     buildWinnerSlotId(winner.eventId, winner.subEventId, winner.prizePosition)
   )
-  const lockRef = doc(
-    db,
-    'winnerParticipantLocks',
-    buildParticipantLockId(winner.eventId, winner.subEventId, winner.registrationId)
-  )
+  const lockRef = winner.registrationId
+    ? doc(
+        db,
+        'winnerParticipantLocks',
+        buildParticipantLockId(winner.eventId, winner.subEventId, winner.registrationId)
+      )
+    : null
   const auditRef = doc(collection(db, 'auditLogs'))
 
   await runTransaction(db, async (tx) => {
@@ -395,7 +407,7 @@ export async function publishWinner(winner, adminEmail) {
       updatedAt: now,
     })
     tx.set(slotRef, { status: WINNER_STATUS.PUBLISHED, updatedAt: now }, { merge: true })
-    tx.set(lockRef, { status: WINNER_STATUS.PUBLISHED, updatedAt: now }, { merge: true })
+    if (lockRef) tx.set(lockRef, { status: WINNER_STATUS.PUBLISHED, updatedAt: now }, { merge: true })
     tx.set(auditRef, {
       logId: auditRef.id,
       action: 'PUBLISH_WINNER',
@@ -418,11 +430,13 @@ export async function unpublishWinner(winner, adminEmail) {
     'winnerSlots',
     buildWinnerSlotId(winner.eventId, winner.subEventId, winner.prizePosition)
   )
-  const lockRef = doc(
-    db,
-    'winnerParticipantLocks',
-    buildParticipantLockId(winner.eventId, winner.subEventId, winner.registrationId)
-  )
+  const lockRef = winner.registrationId
+    ? doc(
+        db,
+        'winnerParticipantLocks',
+        buildParticipantLockId(winner.eventId, winner.subEventId, winner.registrationId)
+      )
+    : null
   const auditRef = doc(collection(db, 'auditLogs'))
 
   await runTransaction(db, async (tx) => {
@@ -441,7 +455,7 @@ export async function unpublishWinner(winner, adminEmail) {
       updatedAt: now,
     })
     tx.set(slotRef, { status: WINNER_STATUS.APPROVED, updatedAt: now }, { merge: true })
-    tx.set(lockRef, { status: WINNER_STATUS.APPROVED, updatedAt: now }, { merge: true })
+    if (lockRef) tx.set(lockRef, { status: WINNER_STATUS.APPROVED, updatedAt: now }, { merge: true })
     tx.set(auditRef, {
       logId: auditRef.id,
       action: 'UNPUBLISH_WINNER',
@@ -467,11 +481,13 @@ export async function rejectWinner(winner, rejectionReason, adminEmail) {
     'winnerSlots',
     buildWinnerSlotId(winner.eventId, winner.subEventId, winner.prizePosition)
   )
-  const lockRef = doc(
-    db,
-    'winnerParticipantLocks',
-    buildParticipantLockId(winner.eventId, winner.subEventId, winner.registrationId)
-  )
+  const lockRef = winner.registrationId
+    ? doc(
+        db,
+        'winnerParticipantLocks',
+        buildParticipantLockId(winner.eventId, winner.subEventId, winner.registrationId)
+      )
+    : null
   const auditRef = doc(collection(db, 'auditLogs'))
 
   await runTransaction(db, async (tx) => {
@@ -492,7 +508,7 @@ export async function rejectWinner(winner, rejectionReason, adminEmail) {
       updatedAt: now,
     })
     tx.set(slotRef, { status: WINNER_STATUS.REJECTED, updatedAt: now }, { merge: true })
-    tx.set(lockRef, { status: WINNER_STATUS.REJECTED, updatedAt: now }, { merge: true })
+    if (lockRef) tx.set(lockRef, { status: WINNER_STATUS.REJECTED, updatedAt: now }, { merge: true })
     tx.set(auditRef, {
       logId: auditRef.id,
       action: 'REJECT_WINNER',
@@ -513,12 +529,17 @@ export async function editWinnerAsAdmin(winner, formValues, adminEmail) {
   const winnerRef = doc(db, 'winners', winnerId)
   const auditRef = doc(collection(db, 'auditLogs'))
 
-  const newRegId = normalizeRegistrationId(formValues.registrationId)
+  const oldRegId = normalizeRegistrationId(winner.registrationId || '')
+  const newRegId = normalizeRegistrationId(formValues.registrationId || '')
   const newPrize = formValues.prizePosition
   const oldSlotId = buildWinnerSlotId(winner.eventId, winner.subEventId, winner.prizePosition)
   const newSlotId = buildWinnerSlotId(winner.eventId, winner.subEventId, newPrize)
-  const oldLockId = buildParticipantLockId(winner.eventId, winner.subEventId, winner.registrationId)
-  const newLockId = buildParticipantLockId(winner.eventId, winner.subEventId, newRegId)
+  const oldLockId = oldRegId
+    ? buildParticipantLockId(winner.eventId, winner.subEventId, oldRegId)
+    : null
+  const newLockId = newRegId
+    ? buildParticipantLockId(winner.eventId, winner.subEventId, newRegId)
+    : null
 
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(winnerRef)
@@ -540,17 +561,21 @@ export async function editWinnerAsAdmin(winner, formValues, adminEmail) {
     }
 
     if (oldLockId !== newLockId && current.status !== WINNER_STATUS.REJECTED) {
-      const nextLock = await tx.get(doc(db, 'winnerParticipantLocks', newLockId))
-      if (nextLock.exists() && nextLock.data().status !== WINNER_STATUS.REJECTED) {
-        throw new Error(`Registration ID "${newRegId}" is already entered in this sub-event.`)
+      if (newLockId) {
+        const nextLock = await tx.get(doc(db, 'winnerParticipantLocks', newLockId))
+        if (nextLock.exists() && nextLock.data().status !== WINNER_STATUS.REJECTED) {
+          throw new Error(`Registration ID "${newRegId}" is already entered in this event.`)
+        }
+        tx.set(doc(db, 'winnerParticipantLocks', newLockId), {
+          winnerId,
+          coordinatorId: current.coordinatorId,
+          status: current.status,
+          updatedAt: serverTimestamp(),
+        })
       }
-      tx.delete(doc(db, 'winnerParticipantLocks', oldLockId))
-      tx.set(doc(db, 'winnerParticipantLocks', newLockId), {
-        winnerId,
-        coordinatorId: current.coordinatorId,
-        status: current.status,
-        updatedAt: serverTimestamp(),
-      })
+      if (oldLockId) {
+        tx.delete(doc(db, 'winnerParticipantLocks', oldLockId))
+      }
     }
 
     const updated = {

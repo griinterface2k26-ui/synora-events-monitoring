@@ -67,11 +67,12 @@ export function PendingEditModal({ open, winner, colleges = [], loading, onSave,
 
         <form onSubmit={handleSubmit(onSave)} className="mt-4 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="Registration ID" required error={errors.registrationId?.message}>
+            <FormField label="Registration ID (Optional)" error={errors.registrationId?.message}>
               <input
                 type="text"
+                placeholder="Optional"
                 className={`${inputClass} font-mono uppercase`}
-                {...register('registrationId', { required: 'Registration ID is required' })}
+                {...register('registrationId')}
               />
             </FormField>
 

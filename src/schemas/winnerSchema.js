@@ -9,9 +9,10 @@ export const winnerSubmissionSchema = z
     registrationId: z
       .string()
       .trim()
-      .min(3, 'Registration ID must be at least 3 characters.')
       .max(40, 'Registration ID is too long.')
-      .regex(/^[A-Za-z0-9_-]+$/, 'Registration ID can only contain letters, numbers, hyphens, or underscores.'),
+      .regex(/^[A-Za-z0-9_-]*$/, 'Registration ID can only contain letters, numbers, hyphens, or underscores.')
+      .optional()
+      .or(z.literal('')),
     participantName: z
       .string()
       .trim()
@@ -67,9 +68,10 @@ export const pendingWinnerEditSchema = z
     registrationId: z
       .string()
       .trim()
-      .min(3, 'Registration ID must be at least 3 characters.')
       .max(40)
-      .regex(/^[A-Za-z0-9_-]+$/, 'Invalid Registration ID format.'),
+      .regex(/^[A-Za-z0-9_-]*$/, 'Invalid Registration ID format.')
+      .optional()
+      .or(z.literal('')),
     collegeName: z.string().trim().min(2, 'College name is required.').max(160),
     prizePosition: z.enum(PRIZE_POSITIONS),
     teamName: z.string().trim().max(100).optional().or(z.literal('')),
@@ -107,9 +109,10 @@ export const adminWinnerEditSchema = z.object({
   registrationId: z
     .string()
     .trim()
-    .min(3, 'Registration ID is required.')
     .max(40)
-    .regex(/^[A-Za-z0-9_-]+$/, 'Invalid Registration ID format.'),
+    .regex(/^[A-Za-z0-9_-]*$/, 'Invalid Registration ID format.')
+    .optional()
+    .or(z.literal('')),
   collegeName: z.string().trim().min(2, 'College name is required.').max(160),
   prizePosition: z.enum(PRIZE_POSITIONS),
   teamName: z.string().trim().max(100).optional().or(z.literal('')),

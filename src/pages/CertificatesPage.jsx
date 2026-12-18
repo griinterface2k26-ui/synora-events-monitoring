@@ -66,7 +66,7 @@ export function CertificatesPage() {
       header: 'Registration ID',
       render: (r) => (
         <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs font-bold text-navy">
-          {r.registrationId}
+          {r.registrationId || '—'}
         </span>
       ),
     },
