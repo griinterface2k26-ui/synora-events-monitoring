@@ -473,8 +473,16 @@ export function downloadRegistrationExcelTemplate() {
   XLSX.writeFile(wb, 'SYNORA_Registration_Template.xlsx')
 }
 
-export function exportRegistrationSheetToExcel(students) {
-  const rows = students.map((s) => ({
+function sanitizeSheetName(name, fallback = 'Sheet1') {
+  return (name || fallback).replace(/[\\/?*[\]:]/g, '').slice(0, 31).trim() || fallback
+}
+
+function sanitizeFileName(name, fallback = 'Export') {
+  return (name || fallback).replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '_').slice(0, 64)
+}
+
+function mapStudentExportRow(s) {
+  return {
     'Unique ID': s.uniqueId,
     Timestamp: s.timestamp || '',
     'Full Name': s.studentName,
@@ -488,11 +496,43 @@ export function exportRegistrationSheetToExcel(students) {
     'Transaction ID': s.transactionId || '',
     Event: s.eventName || '',
     'Payment Proof': s.paymentProof || '',
-  }))
+  }
+}
+
+export function exportRegistrationSheetToExcel(students, options = {}) {
+  const {
+    fileName = 'SYNORA_Registration_Database.xlsx',
+    sheetName = 'Master Registrations',
+  } = options
+  const rows = students.map(mapStudentExportRow)
   const ws = XLSX.utils.json_to_sheet(rows)
   const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, ws, 'Master Registrations')
-  XLSX.writeFile(wb, 'SYNORA_Registration_Database.xlsx')
+  XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(sheetName, 'Registrations'))
+  XLSX.writeFile(wb, fileName)
+}
+
+export function exportSingleEventSheet(eventName, eventStudents) {
+  const safeFile = sanitizeFileName(eventName, 'Event')
+  exportRegistrationSheetToExcel(eventStudents, {
+    fileName: `SYNORA_${safeFile}.xlsx`,
+    sheetName: eventName || 'Event',
+  })
+}
+
+export function exportAllEventsSeparately(students) {
+  const byEvent = new Map()
+  students.forEach((s) => {
+    const key = s.eventName || 'Unassigned Event'
+    if (!byEvent.has(key)) byEvent.set(key, [])
+    byEvent.get(key).push(s)
+  })
+  const entries = Array.from(byEvent.entries())
+  entries.forEach(([eventName, eventStudents], idx) => {
+    setTimeout(() => {
+      exportSingleEventSheet(eventName, eventStudents)
+    }, idx * 180)
+  })
+  return entries.length
 }
 
 export function exportUpdatedRecordsToExcel(updates) {
@@ -517,25 +557,9 @@ export function exportUpdatedRecordsToExcel(updates) {
 export function exportAllSheetsWorkbook(students, updates) {
   const wb = XLSX.utils.book_new()
 
-  const mapStudentRow = (s) => ({
-    'Unique ID': s.uniqueId,
-    Timestamp: s.timestamp || '',
-    'Full Name': s.studentName,
-    Programme: s.programme || '',
-    Email: s.email || '',
-    Phone: s.phone || '',
-    College: s.collegeName,
-    Department: s.department || '',
-    Year: s.year || '',
-    'Payment Date': s.paymentDate || '',
-    'Transaction ID': s.transactionId || '',
-    Event: s.eventName || '',
-    'Payment Proof': s.paymentProof || '',
-  })
-
   XLSX.utils.book_append_sheet(
     wb,
-    XLSX.utils.json_to_sheet(students.map(mapStudentRow)),
+    XLSX.utils.json_to_sheet(students.map(mapStudentExportRow)),
     'Master Sheet'
   )
 
@@ -571,7 +595,7 @@ export function exportAllSheetsWorkbook(students, updates) {
       counter += 1
     }
     usedNames.add(sheetName)
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(list.map(mapStudentRow)), sheetName)
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(list.map(mapStudentExportRow)), sheetName)
   })
 
   XLSX.writeFile(wb, 'SYNORA_All_Registration_Sheets.xlsx')

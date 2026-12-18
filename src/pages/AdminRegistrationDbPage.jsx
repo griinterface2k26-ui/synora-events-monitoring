@@ -15,8 +15,10 @@ import {
   deleteStudentRegistration,
   downloadRegistrationExcelTemplate,
   EXCEL_TEMPLATE_COLUMNS,
+  exportAllEventsSeparately,
   exportAllSheetsWorkbook,
   exportRegistrationSheetToExcel,
+  exportSingleEventSheet,
   exportUpdatedRecordsToExcel,
   importRegistrationStudents,
   saveStudentRegistration,
@@ -111,13 +113,13 @@ export function AdminRegistrationDbPage() {
 
   const studentsByEvent = useMemo(() => {
     const map = new Map()
-    filteredStudents.forEach((s) => {
+    students.forEach((s) => {
       const key = s.eventName || 'Unassigned Event'
       if (!map.has(key)) map.set(key, [])
       map.get(key).push(s)
     })
-    return Array.from(map.entries())
-  }, [filteredStudents])
+    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b))
+  }, [students])
 
   const handleSaveStudent = async (values) => {
     setBusy(true)
@@ -405,14 +407,27 @@ export function AdminRegistrationDbPage() {
 
         <div className="flex flex-wrap gap-2">
           {students.length > 0 && (
-            <button
-              type="button"
-              onClick={() => exportAllSheetsWorkbook(students, updates)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-navy-light"
-            >
-              <Download className="h-4 w-4 text-gold" />
-              Export All Sheets (.xlsx)
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => exportAllSheetsWorkbook(students, updates)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-navy-light"
+              >
+                <Download className="h-4 w-4 text-gold" />
+                Export All Sheets (.xlsx)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const count = exportAllEventsSeparately(students)
+                  toast.success(`Downloading ${count} separate event Excel file(s)...`)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-navy/20 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
+              >
+                <Download className="h-4 w-4 text-royal" />
+                Export Separate Event Files ({studentsByEvent.length})
+              </button>
+            </>
           )}
           {tab === 'master' && students.length > 0 && (
             <button
@@ -491,7 +506,7 @@ export function AdminRegistrationDbPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => exportRegistrationSheetToExcel(eventStudents)}
+                    onClick={() => exportSingleEventSheet(eventName, eventStudents)}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
                   >
                     <Download className="h-3.5 w-3.5 text-emerald-600" />
