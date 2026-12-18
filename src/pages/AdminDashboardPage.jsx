@@ -5,6 +5,7 @@ import {
   CalendarRange,
   CheckCircle2,
   Clock,
+  Database,
   MapPin,
   Radio,
   Sparkles,
@@ -175,6 +176,13 @@ export function AdminDashboardPage() {
               {seeding ? 'Loading Events...' : 'Load Official Meet 2026 Events'}
             </button>
           )}
+          <Link
+            to="/admin/registration-db"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-navy hover:bg-slate-50"
+          >
+            <Database className="h-4 w-4 text-royal" />
+            Registration Database
+          </Link>
           <Link
             to="/admin/winners"
             className="inline-flex items-center gap-2 rounded-xl bg-royal px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-royal-dark"

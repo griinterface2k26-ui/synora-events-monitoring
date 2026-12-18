@@ -66,6 +66,24 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Registration Database module (Admin full access)
+    match /registrationDatabase/{studentId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Exact-ID lookup for Coordinator Node (get-only for signed-in users, never listable publicly)
+    match /registrationLookup/{uniqueId} {
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Separate Updated Records Sheet (Admin only)
+    match /registrationUpdates/{updateId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
     // Coordinator definitions (contains accessCodeHash - admin only)
     match /coordinators/{coordinatorId} {
       allow read, write: if isAdmin();

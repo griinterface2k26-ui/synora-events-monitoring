@@ -4,6 +4,7 @@ import {
   BarChart3,
   CalendarRange,
   CheckSquare,
+  Database,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -25,6 +26,7 @@ import { useToast } from '../contexts/ToastContext'
 
 const ADMIN_LINKS = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/admin/registration-db', label: 'Registration Database', icon: Database },
   { to: '/admin/winners', label: 'Winner Verification', icon: CheckSquare },
   { to: '/admin/events', label: 'Events & Codes', icon: CalendarRange },
   { to: '/admin/participants', label: 'Participants & Colleges', icon: Users },

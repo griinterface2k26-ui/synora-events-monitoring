@@ -1,0 +1,519 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  Copy,
+  Download,
+  Edit3,
+  FileSpreadsheet,
+  History,
+  Plus,
+  Trash2,
+  Upload,
+  Database,
+} from 'lucide-react'
+import { subscribeEvents } from '../services/eventService'
+import {
+  deleteStudentRegistration,
+  downloadRegistrationExcelTemplate,
+  EXCEL_TEMPLATE_COLUMNS,
+  exportRegistrationSheetToExcel,
+  exportUpdatedRecordsToExcel,
+  importRegistrationStudents,
+  saveStudentRegistration,
+  subscribeRegistrationDb,
+  subscribeRegistrationUpdates,
+} from '../services/registrationDbService'
+import { formatDateTime } from '../utils/formatters'
+import { useAuth } from '../contexts/AuthContext'
+import { useToast } from '../contexts/ToastContext'
+import { SearchFilterBar } from '../components/common/SearchFilterBar'
+import { DataTable } from '../components/common/DataTable'
+import { ConfirmModal } from '../components/common/ConfirmModal'
+import { StudentFormModal } from '../components/admin/StudentFormModal'
+import { ExcelImportModal } from '../components/admin/ExcelImportModal'
+
+export function AdminRegistrationDbPage() {
+  const { user } = useAuth()
+  const toast = useToast()
+  const [tab, setTab] = useState('master') // 'master' | 'updated' | 'format'
+  const [students, setStudents] = useState([])
+  const [updates, setUpdates] = useState([])
+  const [events, setEvents] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState('')
+  const [eventFilter, setEventFilter] = useState('')
+  const [collegeFilter, setCollegeFilter] = useState('')
+
+  const [studentModal, setStudentModal] = useState({ open: false, item: null })
+  const [importOpen, setImportOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const u1 = subscribeRegistrationDb(
+      (rows) => {
+        setStudents(rows)
+        setLoading(false)
+      },
+      () => setLoading(false)
+    )
+    const u2 = subscribeRegistrationUpdates(setUpdates)
+    const u3 = subscribeEvents(setEvents)
+    return () => {
+      u1()
+      u2()
+      u3()
+    }
+  }, [])
+
+  const existingIds = useMemo(
+    () => new Set(students.map((s) => s.uniqueId || s.id)),
+    [students]
+  )
+
+  const collegeOptions = useMemo(() => {
+    const unique = Array.from(new Set(students.map((s) => s.collegeName).filter(Boolean))).sort()
+    return unique.map((c) => ({ value: c, label: c }))
+  }, [students])
+
+  const eventOptions = useMemo(() => {
+    const unique = Array.from(new Set(students.map((s) => s.eventName).filter(Boolean))).sort()
+    return unique.map((e) => ({ value: e, label: e }))
+  }, [students])
+
+  const filteredStudents = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return students.filter((s) => {
+      if (eventFilter && s.eventName !== eventFilter) return false
+      if (collegeFilter && s.collegeName !== collegeFilter) return false
+      if (!q) return true
+      return (
+        s.uniqueId?.toLowerCase().includes(q) ||
+        s.studentName?.toLowerCase().includes(q) ||
+        s.collegeName?.toLowerCase().includes(q) ||
+        s.department?.toLowerCase().includes(q) ||
+        s.teamName?.toLowerCase().includes(q)
+      )
+    })
+  }, [students, search, eventFilter, collegeFilter])
+
+  const filteredUpdates = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return updates.filter((u) => {
+      if (!q) return true
+      return (
+        u.uniqueId?.toLowerCase().includes(q) ||
+        u.studentName?.toLowerCase().includes(q) ||
+        u.collegeName?.toLowerCase().includes(q)
+      )
+    })
+  }, [updates, search])
+
+  const handleSaveStudent = async (values) => {
+    setBusy(true)
+    try {
+      const uid = await saveStudentRegistration(
+        values,
+        user?.email,
+        studentModal.item,
+        existingIds
+      )
+      toast.success(
+        studentModal.item ? 'Student Updated' : 'Student Added',
+        studentModal.item
+          ? `${values.studentName} (${uid}) updated and recorded in the Updated Records Sheet.`
+          : `${values.studentName} assigned Unique ID: ${uid}`
+      )
+      setStudentModal({ open: false, item: null })
+    } catch (err) {
+      toast.error('Save Failed', err?.message || 'Unable to save student record.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleExcelImport = async (rows) => {
+    setBusy(true)
+    try {
+      const count = await importRegistrationStudents(rows)
+      toast.success('Excel Imported', `${count} student(s) imported with unique IDs.`)
+      setImportOpen(false)
+    } catch (err) {
+      toast.error('Import Failed', err?.message || 'Unable to import Excel records.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDeleteConfirmed = async () => {
+    if (!deleteTarget) return
+    setBusy(true)
+    try {
+      await deleteStudentRegistration(deleteTarget.uniqueId || deleteTarget.id)
+      toast.info('Removed', `${deleteTarget.studentName} deleted from Registration Database.`)
+      setDeleteTarget(null)
+    } catch (err) {
+      toast.error('Delete Failed', err?.message || 'Unable to delete record.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const masterColumns = [
+    {
+      key: 'uniqueId',
+      header: 'Unique ID',
+      render: (r) => (
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs font-bold text-navy">
+            {r.uniqueId}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard?.writeText(r.uniqueId)
+              toast.success('Copied', `Unique ID ${r.uniqueId} copied.`)
+            }}
+            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-navy"
+            title="Copy Unique ID"
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ),
+    },
+    {
+      key: 'studentName',
+      header: 'Student Name',
+      render: (r) => (
+        <div>
+          <p className="font-semibold text-navy">{r.studentName}</p>
+          {r.teamName && <p className="text-xs text-royal font-medium">Team: {r.teamName}</p>}
+        </div>
+      ),
+    },
+    { key: 'collegeName', header: 'College' },
+    {
+      key: 'department',
+      header: 'Dept / Year',
+      render: (r) => (
+        <span className="text-xs text-slate-600">
+          {[r.department, r.year].filter(Boolean).join(' · ') || '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'eventName',
+      header: 'Event',
+      render: (r) => <span className="text-xs font-medium text-navy">{r.eventName || '—'}</span>,
+    },
+    {
+      key: 'contact',
+      header: 'Contact',
+      render: (r) => (
+        <div className="text-xs text-slate-600">
+          {r.phone && <p className="font-mono">{r.phone}</p>}
+          {r.email && <p>{r.email}</p>}
+          {!r.phone && !r.email && '—'}
+        </div>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (r) => (
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => setStudentModal({ open: true, item: r })}
+            title="Edit & Log to Updated Sheet"
+            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
+          >
+            <Edit3 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeleteTarget(r)}
+            title="Delete Student"
+            className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ),
+    },
+  ]
+
+  const updateColumns = [
+    {
+      key: 'uniqueId',
+      header: 'Unique ID',
+      render: (r) => (
+        <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs font-bold text-navy">
+          {r.uniqueId}
+        </span>
+      ),
+    },
+    {
+      key: 'studentName',
+      header: 'Student Name',
+      render: (r) => <span className="font-semibold text-navy">{r.studentName}</span>,
+    },
+    { key: 'collegeName', header: 'College' },
+    {
+      key: 'changes',
+      header: 'Updated Fields (Old → New)',
+      render: (r) => (
+        <ul className="space-y-1 text-xs">
+          {(r.changes || []).map((c, idx) => (
+            <li key={idx} className="rounded bg-amber-50/80 px-2 py-1 text-slate-700">
+              <span className="font-semibold text-navy">{c.field}:</span>{' '}
+              <span className="text-red-600 line-through">{c.oldValue}</span> →{' '}
+              <span className="font-semibold text-emerald-700">{c.newValue}</span>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    { key: 'updatedBy', header: 'Updated By', render: (r) => <span className="text-xs">{r.updatedBy}</span> },
+    {
+      key: 'updatedAt',
+      header: 'Updated At',
+      render: (r) => <span className="text-xs text-slate-500">{formatDateTime(r.updatedAt)}</span>,
+    },
+  ]
+
+  return (
+    <div className="space-y-6">
+      <div className="saas-card flex flex-col gap-4 rounded-2xl p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-navy">
+            Registration Database
+          </h1>
+          <p className="text-sm text-slate-600">
+            Manage registered students with Unique IDs, import from Excel, and track edits in the separate Updated Records Sheet.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={downloadRegistrationExcelTemplate}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-navy hover:bg-slate-50"
+          >
+            <Download className="h-4 w-4 text-royal" />
+            Excel Format
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+          >
+            <Upload className="h-4 w-4" />
+            Import Excel
+          </button>
+          <button
+            type="button"
+            onClick={() => setStudentModal({ open: true, item: null })}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-royal px-4 py-2 text-sm font-semibold text-white hover:bg-royal-dark"
+          >
+            <Plus className="h-4 w-4" />
+            Add Student
+          </button>
+        </div>
+      </div>
+
+      {/* Portal Sheet Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="saas-card inline-flex flex-wrap gap-1 rounded-2xl p-1.5">
+          <button
+            type="button"
+            onClick={() => setTab('master')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              tab === 'master' ? 'bg-navy text-white shadow-xs' : 'text-slate-600 hover:bg-white/70 hover:text-navy'
+            }`}
+          >
+            <Database className="h-4 w-4" />
+            Master Registration Sheet ({students.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('updated')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              tab === 'updated' ? 'bg-navy text-white shadow-xs' : 'text-slate-600 hover:bg-white/70 hover:text-navy'
+            }`}
+          >
+            <History className="h-4 w-4" />
+            Updated Records Sheet ({updates.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('format')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              tab === 'format' ? 'bg-navy text-white shadow-xs' : 'text-slate-600 hover:bg-white/70 hover:text-navy'
+            }`}
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            Excel Format Guide
+          </button>
+        </div>
+
+        {tab === 'master' && students.length > 0 && (
+          <button
+            type="button"
+            onClick={() => exportRegistrationSheetToExcel(filteredStudents)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
+          >
+            <Download className="h-4 w-4 text-emerald-600" />
+            Export Master Sheet (.xlsx)
+          </button>
+        )}
+
+        {tab === 'updated' && updates.length > 0 && (
+          <button
+            type="button"
+            onClick={() => exportUpdatedRecordsToExcel(filteredUpdates)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
+          >
+            <Download className="h-4 w-4 text-emerald-600" />
+            Export Updated Sheet (.xlsx)
+          </button>
+        )}
+      </div>
+
+      {tab === 'master' && (
+        <div className="space-y-4">
+          <SearchFilterBar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search by Unique ID, Student Name, College, Dept, or Team..."
+            filters={[
+              {
+                key: 'event',
+                label: 'Event',
+                value: eventFilter,
+                onChange: setEventFilter,
+                options: eventOptions,
+              },
+              {
+                key: 'college',
+                label: 'College',
+                value: collegeFilter,
+                onChange: setCollegeFilter,
+                options: collegeOptions,
+              },
+            ]}
+          />
+
+          <DataTable
+            columns={masterColumns}
+            data={filteredStudents}
+            loading={loading}
+            rowKey={(r) => r.uniqueId || r.id}
+            emptyTitle="No students in Registration Database yet"
+            emptyDescription="Add students manually or import your Excel registration sheet. Every student receives a Unique ID."
+          />
+        </div>
+      )}
+
+      {tab === 'updated' && (
+        <div className="space-y-4">
+          <SearchFilterBar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search updated records by Unique ID, Student Name, or College..."
+          />
+
+          <DataTable
+            columns={updateColumns}
+            data={filteredUpdates}
+            rowKey={(r) => r.updateId || r.id}
+            emptyTitle="No updated records yet"
+            emptyDescription="Whenever you edit a student's details in the Master Registration Sheet, the change is automatically recorded in this separate Updated Records Sheet."
+          />
+        </div>
+      )}
+
+      {tab === 'format' && (
+        <div className="saas-card rounded-2xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-bold text-navy">
+                Excel Import Format Specification
+              </h2>
+              <p className="text-xs text-slate-600">
+                Prepare your `.xlsx`, `.xls`, or `.csv` file with these column headers on Row 1.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={downloadRegistrationExcelTemplate}
+              className="inline-flex items-center gap-2 rounded-xl bg-royal px-4 py-2 text-xs font-semibold text-white hover:bg-royal-dark"
+            >
+              <Download className="h-4 w-4" />
+              Download Sample Excel Template
+            </button>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+              <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-600">
+                <tr>
+                  <th className="px-4 py-3">Column Header</th>
+                  <th className="px-4 py-3">Requirement</th>
+                  <th className="px-4 py-3">Example Value</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {EXCEL_TEMPLATE_COLUMNS.map((col) => (
+                  <tr key={col.header}>
+                    <td className="px-4 py-2.5 font-mono font-semibold text-navy">{col.header}</td>
+                    <td className="px-4 py-2.5">
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
+                          col.required ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {col.note}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-slate-600">{col.example}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <StudentFormModal
+        open={studentModal.open}
+        initialStudent={studentModal.item}
+        events={events}
+        existingIds={existingIds}
+        loading={busy}
+        onSave={handleSaveStudent}
+        onClose={() => setStudentModal({ open: false, item: null })}
+      />
+
+      <ExcelImportModal
+        open={importOpen}
+        existingIds={existingIds}
+        loading={busy}
+        onImport={handleExcelImport}
+        onClose={() => setImportOpen(false)}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Registered Student?"
+        message={`Remove ${deleteTarget?.studentName} (${deleteTarget?.uniqueId}) from the Registration Database?`}
+        confirmLabel="Delete"
+        variant="danger"
+        loading={busy}
+        onConfirm={handleDeleteConfirmed}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
+  )
+}
+

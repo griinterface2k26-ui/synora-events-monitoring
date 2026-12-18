@@ -7,12 +7,15 @@ import {
   Edit3,
   LogOut,
   Plus,
+  Search,
   Trash2,
+  UserCheck,
   Users,
 } from 'lucide-react'
 import { winnerSubmissionSchema } from '../schemas/winnerSchema'
 import { subscribeEvents } from '../services/eventService'
 import { subscribeColleges } from '../services/participantService'
+import { lookupStudentByUniqueId } from '../services/registrationDbService'
 import {
   submitWinnerEntry,
   subscribeCoordinatorWinners,
@@ -35,6 +38,9 @@ export function CoordinatorEntryPage() {
   const [colleges, setColleges] = useState([])
   const [submissions, setSubmissions] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('')
+  const [matchedStudent, setMatchedStudent] = useState(null)
+  const [lookingUp, setLookingUp] = useState(false)
+  const [lookupNotFound, setLookupNotFound] = useState(false)
   const [previewData, setPreviewData] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [editingEntry, setEditingEntry] = useState(null)
@@ -101,6 +107,7 @@ export function CoordinatorEntryPage() {
   const { fields, append, remove } = useFieldArray({ control, name: 'teamMembers' })
 
   const watchEventId = watch('eventId')
+  const watchRegId = watch('registrationId')
 
   useEffect(() => {
     if (coordinatorSession?.label) {
@@ -122,6 +129,43 @@ export function CoordinatorEntryPage() {
       setValue('eventId', '')
     }
   }, [filteredEvents, watchEventId, setValue])
+
+  const handleLookupStudent = async () => {
+    const raw = watchRegId?.trim()
+    if (!raw || raw.length < 3) {
+      setMatchedStudent(null)
+      setLookupNotFound(false)
+      return
+    }
+    setLookingUp(true)
+    setLookupNotFound(false)
+    try {
+      const found = await lookupStudentByUniqueId(raw)
+      if (found) {
+        setMatchedStudent(found)
+        const displayName = found.teamName || found.studentName || found.participantName || ''
+        if (displayName) {
+          setValue('participantName', displayName, { shouldValidate: true })
+        }
+        if (found.collegeName) {
+          setValue('collegeName', found.collegeName, { shouldValidate: true })
+        }
+        if (fields.length === 0 && (found.studentName || found.participantName)) {
+          append({
+            name: found.studentName || found.participantName,
+            registrationId: found.uniqueId || found.registrationId || raw.toUpperCase(),
+          })
+        }
+      } else {
+        setMatchedStudent(null)
+        setLookupNotFound(true)
+      }
+    } catch {
+      setMatchedStudent(null)
+    } finally {
+      setLookingUp(false)
+    }
+  }
 
   const handleOpenPreview = (values) => {
     if (!selectedEvent) {
@@ -176,6 +220,8 @@ export function CoordinatorEntryPage() {
         `${previewData.participantName} recorded as PENDING verification.`
       )
       setPreviewData(null)
+      setMatchedStudent(null)
+      setLookupNotFound(false)
       reset({
         eventId: previewData.eventId,
         subEventId: '',
@@ -351,15 +397,50 @@ export function CoordinatorEntryPage() {
 
           <div className="grid gap-5 md:grid-cols-2">
             <FormField
-              label="Registration ID (Optional)"
+              label="Unique / Registration ID (Optional)"
               error={errors.registrationId?.message}
+              hint="If a student has a Unique ID from Registration Database, enter it and click Get Details."
             >
-              <input
-                type="text"
-                placeholder="Optional"
-                className={`${inputClass} font-mono uppercase`}
-                {...register('registrationId')}
-              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="Optional (e.g., SYN26-XXXX)"
+                  className={`${inputClass} font-mono uppercase`}
+                  {...register('registrationId')}
+                  onBlur={handleLookupStudent}
+                />
+                <button
+                  type="button"
+                  onClick={handleLookupStudent}
+                  disabled={lookingUp || !watchRegId?.trim()}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-navy hover:bg-slate-100 disabled:opacity-50"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  {lookingUp ? 'Fetching...' : 'Get Details'}
+                </button>
+              </div>
+              {matchedStudent && (
+                <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/90 p-3 text-xs text-emerald-950 space-y-1">
+                  <p className="flex items-center gap-1.5 font-bold text-emerald-800">
+                    <UserCheck className="h-4 w-4" />
+                    Student Found: {matchedStudent.studentName || matchedStudent.participantName} (
+                    {matchedStudent.uniqueId || matchedStudent.registrationId})
+                  </p>
+                  <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 text-slate-700">
+                    <span><strong>College:</strong> {matchedStudent.collegeName || '—'}</span>
+                    <span><strong>Department:</strong> {matchedStudent.department || '—'}</span>
+                    <span><strong>Event:</strong> {matchedStudent.eventName || '—'}</span>
+                    <span><strong>Team:</strong> {matchedStudent.teamName || '—'}</span>
+                    {matchedStudent.year && <span><strong>Year:</strong> {matchedStudent.year}</span>}
+                    {matchedStudent.phone && <span><strong>Phone:</strong> {matchedStudent.phone}</span>}
+                  </div>
+                </div>
+              )}
+              {lookupNotFound && (
+                <p className="mt-1 text-xs text-amber-700">
+                  No matching Unique ID in Registration Database. You can still enter details manually.
+                </p>
+              )}
             </FormField>
 
             <FormField label="Team / Participant Name" required error={errors.participantName?.message}>

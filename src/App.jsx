@@ -11,6 +11,7 @@ import { AdminLoginPage } from './pages/AdminLoginPage'
 import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { AdminEventsPage } from './pages/AdminEventsPage'
 import { AdminParticipantsPage } from './pages/AdminParticipantsPage'
+import { AdminRegistrationDbPage } from './pages/AdminRegistrationDbPage'
 import { AdminWinnersPage } from './pages/AdminWinnersPage'
 import { LiveResultsPage } from './pages/LiveResultsPage'
 import { CertificatesPage } from './pages/CertificatesPage'
@@ -47,6 +48,7 @@ export function App() {
                 <Route index element={<Navigate to="/admin/dashboard" replace />} />
                 <Route path="dashboard" element={<AdminDashboardPage />} />
                 <Route path="events" element={<AdminEventsPage />} />
+                <Route path="registration-db" element={<AdminRegistrationDbPage />} />
                 <Route path="participants" element={<AdminParticipantsPage />} />
                 <Route path="winners" element={<AdminWinnersPage />} />
                 <Route path="reports" element={<AdminReportsPage />} />
