@@ -13,7 +13,7 @@ import {
   Users,
 } from 'lucide-react'
 import { winnerSubmissionSchema } from '../schemas/winnerSchema'
-import { subscribeEvents, subscribeSubEvents } from '../services/eventService'
+import { subscribeEvents } from '../services/eventService'
 import {
   lookupParticipantByRegistrationId,
   subscribeColleges,
@@ -37,7 +37,6 @@ export function CoordinatorEntryPage() {
   const toast = useToast()
   const [coordinatorSession, setCoordinatorSession] = useState(null)
   const [events, setEvents] = useState([])
-  const [subEvents, setSubEvents] = useState([])
   const [colleges, setColleges] = useState([])
   const [submissions, setSubmissions] = useState([])
   const [selectedCategory, setSelectedCategory] = useState('')
@@ -50,12 +49,10 @@ export function CoordinatorEntryPage() {
 
   useEffect(() => {
     const u1 = subscribeEvents((rows) => setEvents(rows.filter((e) => e.isActive !== false)))
-    const u2 = subscribeSubEvents((rows) => setSubEvents(rows.filter((s) => s.isActive !== false)))
-    const u3 = subscribeColleges(setColleges)
+    const u2 = subscribeColleges(setColleges)
     return () => {
       u1()
       u2()
-      u3()
     }
   }, [])
 
@@ -111,7 +108,6 @@ export function CoordinatorEntryPage() {
   const { fields, append, remove } = useFieldArray({ control, name: 'teamMembers' })
 
   const watchEventId = watch('eventId')
-  const watchSubEventId = watch('subEventId')
   const watchRegId = watch('registrationId')
 
   useEffect(() => {
@@ -120,37 +116,20 @@ export function CoordinatorEntryPage() {
     }
   }, [coordinatorSession, setValue])
 
-  const availableSubEvents = useMemo(() => {
-    if (!watchEventId) return []
-    const base = subEvents.filter((s) => s.eventId === watchEventId)
-    const scoped = coordinatorSession?.assignedSubEventIds || []
-    if (scoped.length > 0) {
-      return base.filter((s) => scoped.includes(s.subEventId || s.id))
-    }
-    return base
-  }, [subEvents, watchEventId, coordinatorSession])
-
   const selectedEvent = useMemo(
     () => authorizedEvents.find((e) => (e.eventId || e.id) === watchEventId) || null,
     [authorizedEvents, watchEventId]
   )
 
-  const selectedSubEvent = useMemo(
-    () => availableSubEvents.find((s) => (s.subEventId || s.id) === watchSubEventId) || null,
-    [availableSubEvents, watchSubEventId]
-  )
-
-  const prizeOptions = selectedSubEvent?.prizeConfiguration?.length
-    ? selectedSubEvent.prizeConfiguration
-    : DEFAULT_PRIZE_CONFIG
+  const prizeOptions = DEFAULT_PRIZE_CONFIG
 
   useEffect(() => {
-    if (availableSubEvents.length === 1) {
-      setValue('subEventId', availableSubEvents[0].subEventId || availableSubEvents[0].id)
-    } else if (!availableSubEvents.some((s) => (s.subEventId || s.id) === watchSubEventId)) {
-      setValue('subEventId', '')
+    if (filteredEvents.length === 1) {
+      setValue('eventId', filteredEvents[0].eventId || filteredEvents[0].id)
+    } else if (watchEventId && !filteredEvents.some((e) => (e.eventId || e.id) === watchEventId)) {
+      setValue('eventId', '')
     }
-  }, [availableSubEvents, watchSubEventId, setValue])
+  }, [filteredEvents, watchEventId, setValue])
 
   const handleParticipantLookup = async () => {
     if (!watchRegId || watchRegId.trim().length < 3) return
@@ -182,50 +161,49 @@ export function CoordinatorEntryPage() {
   }
 
   const handleOpenPreview = (values) => {
-    if (!selectedEvent || !selectedSubEvent) {
-      toast.error('Missing selection', 'Please select a valid event and sub-event.')
+    if (!selectedEvent) {
+      toast.error('Missing selection', 'Please select a valid event.')
       return
     }
     // Client-side duplicate hint before confirmation modal
     const duplicatePrize = submissions.find(
       (s) =>
-        s.subEventId === values.subEventId &&
+        s.eventId === values.eventId &&
         s.prizePosition === values.prizePosition &&
         s.status !== WINNER_STATUS.REJECTED
     )
     if (duplicatePrize) {
       toast.error(
         'Duplicate Prize Entry',
-        `${values.prizePosition} for ${selectedSubEvent.subEventName} was already submitted.`
+        `${values.prizePosition} for ${selectedEvent.eventName} was already submitted.`
       )
       return
     }
 
     const duplicateParticipant = submissions.find(
       (s) =>
-        s.subEventId === values.subEventId &&
+        s.eventId === values.eventId &&
         s.registrationId?.toUpperCase() === values.registrationId.trim().toUpperCase() &&
         s.status !== WINNER_STATUS.REJECTED
     )
     if (duplicateParticipant) {
       toast.error(
         'Duplicate Participant',
-        `Registration ID ${values.registrationId.toUpperCase()} already has an active entry in this sub-event.`
+        `Registration ID ${values.registrationId.toUpperCase()} already has an active entry in this event.`
       )
       return
     }
 
-    setPreviewData(values)
+    setPreviewData({ ...values, subEventId: values.eventId })
   }
 
   const handleFinalSubmit = async () => {
-    if (!previewData || !selectedEvent || !selectedSubEvent) return
+    if (!previewData || !selectedEvent) return
     setSubmitting(true)
     try {
       await submitWinnerEntry(previewData, {
         coordinatorSession,
         event: selectedEvent,
-        subEvent: selectedSubEvent,
       })
       toast.success(
         'Winner Submitted',
@@ -235,7 +213,7 @@ export function CoordinatorEntryPage() {
       setLookupStatus(null)
       reset({
         eventId: previewData.eventId,
-        subEventId: previewData.subEventId,
+        subEventId: '',
         registrationId: '',
         participantName: '',
         collegeName: '',
@@ -273,11 +251,11 @@ export function CoordinatorEntryPage() {
   const columns = [
     {
       key: 'event',
-      header: 'Event / Sub-Event',
+      header: 'Event',
       render: (r) => (
         <div>
           <p className="font-semibold text-navy">{r.eventName}</p>
-          <p className="text-xs text-slate-500">{r.subEventName}</p>
+          {r.venue && <p className="text-xs text-slate-500">{r.venue}</p>}
         </div>
       ),
     },
@@ -375,14 +353,13 @@ export function CoordinatorEntryPage() {
         </div>
 
         <form onSubmit={handleSubmit(handleOpenPreview)} className="space-y-6">
-          <div className="grid gap-5 md:grid-cols-3">
+          <div className="grid gap-5 md:grid-cols-2">
             <FormField label="Event Category" hint="Filter your assigned events">
               <select
                 value={selectedCategory}
                 onChange={(e) => {
                   setSelectedCategory(e.target.value)
                   setValue('eventId', '')
-                  setValue('subEventId', '')
                 }}
                 className={inputClass}
               >
@@ -401,21 +378,6 @@ export function CoordinatorEntryPage() {
                 {filteredEvents.map((ev) => (
                   <option key={ev.id} value={ev.eventId || ev.id}>
                     {ev.eventName} ({ev.venue})
-                  </option>
-                ))}
-              </select>
-            </FormField>
-
-            <FormField label="Sub-Event Name" required error={errors.subEventId?.message}>
-              <select
-                className={inputClass}
-                disabled={!watchEventId}
-                {...register('subEventId')}
-              >
-                <option value="">Select Sub-Event...</option>
-                {availableSubEvents.map((sub) => (
-                  <option key={sub.id} value={sub.subEventId || sub.id}>
-                    {sub.subEventName}
                   </option>
                 ))}
               </select>
@@ -507,7 +469,7 @@ export function CoordinatorEntryPage() {
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-royal" />
                 <span className="text-sm font-semibold text-navy">
-                  Team Details {selectedSubEvent?.isTeamEvent ? '(Team Event)' : '(Optional)'}
+                  Team Details (Optional)
                 </span>
               </div>
               <button
@@ -620,7 +582,6 @@ export function CoordinatorEntryPage() {
         open={Boolean(previewData)}
         data={previewData}
         event={selectedEvent}
-        subEvent={selectedSubEvent}
         loading={submitting}
         onConfirm={handleFinalSubmit}
         onCancel={() => setPreviewData(null)}

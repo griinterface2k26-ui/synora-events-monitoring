@@ -148,12 +148,12 @@ export function AdminWinnersPage() {
     {
       key: 'eventName',
       header: 'Event Name',
-      render: (r) => <span className="font-medium text-navy">{r.eventName}</span>,
-    },
-    {
-      key: 'subEventName',
-      header: 'Sub-event',
-      render: (r) => <span className="text-xs text-slate-600">{r.subEventName}</span>,
+      render: (r) => (
+        <div>
+          <span className="font-medium text-navy">{r.eventName}</span>
+          {r.venue && <p className="text-xs text-slate-500">{r.venue}</p>}
+        </div>
+      ),
     },
     {
       key: 'participantName',

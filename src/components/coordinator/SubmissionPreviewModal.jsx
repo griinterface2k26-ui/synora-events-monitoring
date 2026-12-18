@@ -35,14 +35,16 @@ export function SubmissionPreviewModal({
         </div>
 
         <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-          <div className="rounded-xl bg-slate-50 p-3">
+          <div className="rounded-xl bg-slate-50 p-3 sm:col-span-2">
             <dt className="text-xs font-medium text-slate-500">Event</dt>
             <dd className="mt-0.5 font-semibold text-navy">{event?.eventName}</dd>
           </div>
-          <div className="rounded-xl bg-slate-50 p-3">
-            <dt className="text-xs font-medium text-slate-500">Sub-Event</dt>
-            <dd className="mt-0.5 font-semibold text-navy">{subEvent?.subEventName}</dd>
-          </div>
+          {subEvent?.subEventName && subEvent.subEventName !== event?.eventName && (
+            <div className="rounded-xl bg-slate-50 p-3 sm:col-span-2">
+              <dt className="text-xs font-medium text-slate-500">Sub-Event</dt>
+              <dd className="mt-0.5 font-semibold text-navy">{subEvent.subEventName}</dd>
+            </div>
+          )}
           <div className="rounded-xl bg-slate-50 p-3">
             <dt className="text-xs font-medium text-slate-500">Participant Name</dt>
             <dd className="mt-0.5 font-semibold text-navy">{data.participantName}</dd>

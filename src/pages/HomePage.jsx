@@ -14,7 +14,7 @@ import {
   Trophy,
 } from 'lucide-react'
 import { useSettings } from '../contexts/SettingsContext'
-import { subscribeEvents, subscribeSubEvents } from '../services/eventService'
+import { subscribeEvents } from '../services/eventService'
 import { subscribePublishedWinners } from '../services/winnerService'
 import { formatDateOnly } from '../utils/formatters'
 import { EmptyState } from '../components/common/EmptyState'
@@ -23,7 +23,6 @@ import { LoadingSpinner } from '../components/common/LoadingSpinner'
 export function HomePage() {
   const { settings } = useSettings()
   const [events, setEvents] = useState([])
-  const [subEvents, setSubEvents] = useState([])
   const [publishedWinners, setPublishedWinners] = useState([])
   const [categoryFilter, setCategoryFilter] = useState('ALL')
   const [loading, setLoading] = useState(true)
@@ -36,16 +35,12 @@ export function HomePage() {
       },
       () => setLoading(false)
     )
-    const unsubSubs = subscribeSubEvents((rows) => {
-      setSubEvents(rows.filter((s) => s.isActive !== false))
-    })
     const unsubWinners = subscribePublishedWinners((rows) => {
       setPublishedWinners(rows.filter((w) => w.status === 'PUBLISHED' && w.isPublished === true))
     })
 
     return () => {
       unsubEvents()
-      unsubSubs()
       unsubWinners()
     }
   }, [])
@@ -106,7 +101,7 @@ export function HomePage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 border border-white/15">
                   <Layers className="h-4 w-4 text-indigo-300" />
-                  {subEvents.length} Competition Rounds
+                  {Math.max(0, categories.length - 1)} Event Categories
                 </span>
               </div>
 
@@ -303,7 +298,6 @@ export function HomePage() {
         ) : (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {visibleEvents.map((evt) => {
-              const evtSubs = subEvents.filter((s) => s.eventId === (evt.eventId || evt.id))
               const evtPublished = publishedWinners.filter(
                 (w) => w.eventId === (evt.eventId || evt.id)
               ).length
@@ -353,31 +347,8 @@ export function HomePage() {
                     )}
                   </div>
 
-                  <div className="mt-4 space-y-3 border-t border-slate-200/70 pt-3.5">
-                    {evtSubs.length > 0 && (
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          Rounds / Categories
-                        </p>
-                        <ul className="mt-1.5 space-y-1.5">
-                          {evtSubs.map((sub) => (
-                            <li
-                              key={sub.id}
-                              className="flex items-center justify-between rounded-lg border border-white/60 bg-white/55 px-2.5 py-1.5 text-xs text-slate-800"
-                            >
-                              <span className="truncate font-medium">{sub.subEventName}</span>
-                              {sub.isTeamEvent && (
-                                <span className="ml-2 shrink-0 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-royal border border-indigo-200/60">
-                                  Team
-                                </span>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between text-xs pt-1">
+                  <div className="mt-4 border-t border-slate-200/70 pt-3.5">
+                    <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-600">
                         {evtPublished > 0 ? (
                           <span className="font-semibold text-emerald-700">

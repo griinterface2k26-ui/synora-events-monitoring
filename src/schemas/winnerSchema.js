@@ -5,7 +5,7 @@ import { sanitizeText } from '../utils/crypto'
 export const winnerSubmissionSchema = z
   .object({
     eventId: z.string().min(1, 'Please select an event.'),
-    subEventId: z.string().min(1, 'Please select a sub-event.'),
+    subEventId: z.string().optional().or(z.literal('')),
     registrationId: z
       .string()
       .trim()

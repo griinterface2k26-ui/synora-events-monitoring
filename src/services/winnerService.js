@@ -85,13 +85,18 @@ function cleanTeamMembers(members = []) {
 /**
  * Atomic winner submission with duplicate prize-slot and duplicate participant checks.
  */
-export async function submitWinnerEntry(formValues, { coordinatorSession, event, subEvent }) {
+export async function submitWinnerEntry(formValues, { coordinatorSession, event, subEvent = null }) {
   if (!db) throw new Error('Firebase is not configured.')
+
+  const eventId = event.eventId || event.id
+  const effectiveSubEventId = subEvent?.subEventId || subEvent?.id || formValues.subEventId || eventId
+  const effectiveSubEventName = subEvent?.subEventName || ''
 
   if (useCloudFunctions && functions) {
     const fn = httpsCallable(functions, 'submitWinnerEntry')
     const res = await fn({
       ...formValues,
+      subEventId: effectiveSubEventId,
       coordinatorId: coordinatorSession.coordinatorId,
       teamMembers: cleanTeamMembers(formValues.teamMembers),
     })
@@ -109,12 +114,12 @@ export async function submitWinnerEntry(formValues, { coordinatorSession, event,
   const slotRef = doc(
     db,
     'winnerSlots',
-    buildWinnerSlotId(formValues.eventId, formValues.subEventId, formValues.prizePosition)
+    buildWinnerSlotId(eventId, effectiveSubEventId, formValues.prizePosition)
   )
   const lockRef = doc(
     db,
     'winnerParticipantLocks',
-    buildParticipantLockId(formValues.eventId, formValues.subEventId, cleanRegId)
+    buildParticipantLockId(eventId, effectiveSubEventId, cleanRegId)
   )
   const winnerRef = doc(collection(db, 'winners'))
   const auditRef = doc(collection(db, 'auditLogs'))
@@ -124,25 +129,25 @@ export async function submitWinnerEntry(formValues, { coordinatorSession, event,
 
     if (slotSnap.exists() && slotSnap.data().status !== WINNER_STATUS.REJECTED) {
       throw new Error(
-        `${formValues.prizePosition} for "${subEvent.subEventName}" has already been submitted.`
+        `${formValues.prizePosition} for "${event.eventName}" has already been submitted.`
       )
     }
 
     if (lockSnap.exists() && lockSnap.data().status !== WINNER_STATUS.REJECTED) {
       throw new Error(
-        `Registration ID "${cleanRegId}" already has an active winner entry in "${subEvent.subEventName}".`
+        `Registration ID "${cleanRegId}" already has an active winner entry in "${event.eventName}".`
       )
     }
 
     const now = serverTimestamp()
     const winnerDoc = {
       winnerId: winnerRef.id,
-      eventId: event.eventId || event.id,
+      eventId,
       eventName: event.eventName,
       category: event.category || '',
-      subEventId: subEvent.subEventId || subEvent.id,
-      subEventName: subEvent.subEventName,
-      venue: subEvent.venue || event.venue || '',
+      subEventId: effectiveSubEventId,
+      subEventName: effectiveSubEventName,
+      venue: subEvent?.venue || event.venue || '',
       participantId: formValues.participantId || cleanRegId,
       participantName: cleanName,
       registrationId: cleanRegId,

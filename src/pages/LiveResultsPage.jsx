@@ -78,15 +78,15 @@ export function LiveResultsPage() {
     })
   }, [winners, eventFilter, prizeFilter])
 
-  const groupedSubEvents = useMemo(() => {
+  const groupedEvents = useMemo(() => {
     const groups = new Map()
     filtered.forEach((w) => {
-      const key = `${w.eventId}__${w.subEventId}`
+      const key = w.eventId || w.eventName
       if (!groups.has(key)) {
         groups.set(key, {
           key,
           eventName: w.eventName,
-          subEventName: w.subEventName,
+          category: w.category || '',
           venue: w.venue,
           items: [],
         })
@@ -242,7 +242,7 @@ export function LiveResultsPage() {
           <div className="rounded-3xl border border-white/10 bg-white/5 p-12">
             <LoadingSpinner label="Connecting to Auditorium Live Feed..." />
           </div>
-        ) : groupedSubEvents.length === 0 ? (
+        ) : groupedEvents.length === 0 ? (
           <div className="rounded-3xl border border-white/10 bg-white/5 p-8 text-center">
             <EmptyState
               icon={Trophy}
@@ -252,18 +252,20 @@ export function LiveResultsPage() {
           </div>
         ) : (
           <div className="space-y-8">
-            {groupedSubEvents.map((group) => (
+            {groupedEvents.map((group) => (
               <section
                 key={group.key}
                 className="saas-card-dark rounded-3xl p-6"
               >
                 <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-widest text-gold">
-                      {group.eventName}
-                    </p>
+                    {group.category && (
+                      <p className="text-xs font-bold uppercase tracking-widest text-gold">
+                        {group.category}
+                      </p>
+                    )}
                     <h2 className="mt-1 font-display text-2xl font-extrabold text-white sm:text-3xl">
-                      {group.subEventName}
+                      {group.eventName}
                     </h2>
                   </div>
                   {group.venue && (

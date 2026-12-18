@@ -88,11 +88,11 @@ export function CertificatesPage() {
     { key: 'collegeName', header: 'College Name' },
     {
       key: 'event',
-      header: 'Event & Sub-Event',
+      header: 'Event',
       render: (r) => (
         <div>
           <p className="font-semibold text-navy">{r.eventName}</p>
-          <p className="text-xs text-slate-500">{r.subEventName}</p>
+          {r.venue && <p className="text-xs text-slate-500">{r.venue}</p>}
         </div>
       ),
     },

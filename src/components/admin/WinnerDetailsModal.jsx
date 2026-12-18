@@ -37,10 +37,12 @@ export function WinnerDetailsModal({ open, winner, onClose }) {
             <dt className="text-xs text-slate-500">Event</dt>
             <dd className="mt-0.5 font-semibold text-navy">{winner.eventName}</dd>
           </div>
-          <div className="rounded-xl bg-slate-50 p-3">
-            <dt className="text-xs text-slate-500">Sub-Event</dt>
-            <dd className="mt-0.5 font-semibold text-navy">{winner.subEventName}</dd>
-          </div>
+          {winner.subEventName && winner.subEventName !== winner.eventName && (
+            <div className="rounded-xl bg-slate-50 p-3">
+              <dt className="text-xs text-slate-500">Sub-Event</dt>
+              <dd className="mt-0.5 font-semibold text-navy">{winner.subEventName}</dd>
+            </div>
+          )}
           <div className="rounded-xl bg-slate-50 p-3">
             <dt className="text-xs text-slate-500">College</dt>
             <dd className="mt-0.5 font-semibold text-navy">{winner.collegeName}</dd>

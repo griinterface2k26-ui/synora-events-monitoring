@@ -5,14 +5,14 @@ import {
   CalendarRange,
   CheckCircle2,
   Clock,
-  Layers,
+  MapPin,
   Radio,
   Sparkles,
   Trophy,
   Users,
   XCircle,
 } from 'lucide-react'
-import { subscribeEvents, subscribeSubEvents } from '../services/eventService'
+import { subscribeEvents } from '../services/eventService'
 import { subscribeParticipants } from '../services/participantService'
 import { subscribeAllWinners } from '../services/winnerService'
 import { seedOfficialMeetEvents } from '../services/seedService'
@@ -29,7 +29,6 @@ export function AdminDashboardPage() {
   const { user } = useAuth()
   const toast = useToast()
   const [events, setEvents] = useState([])
-  const [subEvents, setSubEvents] = useState([])
   const [participants, setParticipants] = useState([])
   const [winners, setWinners] = useState([])
   const [loading, setLoading] = useState(true)
@@ -40,9 +39,8 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     const u1 = subscribeEvents(setEvents)
-    const u2 = subscribeSubEvents(setSubEvents)
-    const u3 = subscribeParticipants(setParticipants)
-    const u4 = subscribeAllWinners(
+    const u2 = subscribeParticipants(setParticipants)
+    const u3 = subscribeAllWinners(
       (rows) => {
         setWinners(rows)
         setLoading(false)
@@ -53,7 +51,6 @@ export function AdminDashboardPage() {
       u1()
       u2()
       u3()
-      u4()
     }
   }, [])
 
@@ -134,7 +131,7 @@ export function AdminDashboardPage() {
       render: (r) => (
         <div>
           <p className="font-medium text-navy">{r.eventName}</p>
-          <p className="text-xs text-slate-500">{r.subEventName}</p>
+          {r.venue && <p className="text-xs text-slate-500">{r.venue}</p>}
         </div>
       ),
     },
@@ -198,7 +195,12 @@ export function AdminDashboardPage() {
       {/* 8 KPI Stat Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <DashboardCard title="Total Events" value={events.length} icon={CalendarRange} tone="navy" />
-        <DashboardCard title="Total Sub-Events" value={subEvents.length} icon={Layers} tone="blue" />
+        <DashboardCard
+          title="Active Venues"
+          value={new Set(events.map((e) => e.venue).filter(Boolean)).size}
+          icon={MapPin}
+          tone="blue"
+        />
         <DashboardCard title="Total Participants" value={participants.length} icon={Users} tone="navy" />
         <DashboardCard title="Total Winner Entries" value={winners.length} icon={Trophy} tone="gold" />
         <DashboardCard title="Pending Verification" value={stats.pending} icon={Clock} tone="orange" />

@@ -53,7 +53,7 @@ export function PendingEditModal({ open, winner, colleges = [], loading, onSave,
               Edit Pending Winner Entry
             </h3>
             <p className="text-xs text-slate-500">
-              {winner.eventName} · {winner.subEventName}
+              {winner.eventName}{winner.venue ? ` · ${winner.venue}` : ''}
             </p>
           </div>
           <button
