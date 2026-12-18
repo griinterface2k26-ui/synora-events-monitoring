@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Cloud,
   Copy,
   Download,
   Edit3,
   FileSpreadsheet,
   History,
   Plus,
+  RefreshCw,
+  Sparkles,
   Trash2,
   Upload,
   Database,
@@ -21,9 +24,13 @@ import {
   exportSingleEventSheet,
   exportUpdatedRecordsToExcel,
   importRegistrationStudents,
+  saveCloudSheetConfig,
   saveStudentRegistration,
+  standardizeAllCollegeNames,
+  subscribeCloudSheetConfig,
   subscribeRegistrationDb,
   subscribeRegistrationUpdates,
+  syncFromCloudSheet,
 } from '../services/registrationDbService'
 import { formatDateTime } from '../utils/formatters'
 import { useAuth } from '../contexts/AuthContext'
@@ -33,6 +40,7 @@ import { DataTable } from '../components/common/DataTable'
 import { ConfirmModal } from '../components/common/ConfirmModal'
 import { StudentFormModal } from '../components/admin/StudentFormModal'
 import { ExcelImportModal } from '../components/admin/ExcelImportModal'
+import { CloudSheetModal } from '../components/admin/CloudSheetModal'
 
 export function AdminRegistrationDbPage() {
   const { user } = useAuth()
@@ -48,8 +56,15 @@ export function AdminRegistrationDbPage() {
 
   const [studentModal, setStudentModal] = useState({ open: false, item: null })
   const [importOpen, setImportOpen] = useState(false)
+  const [cloudModalOpen, setCloudModalOpen] = useState(false)
+  const [cloudConfig, setCloudConfig] = useState(null)
+  const [syncing, setSyncing] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [busy, setBusy] = useState(false)
+
+  const studentsRef = useRef(students)
+  studentsRef.current = students
+  const syncingRef = useRef(false)
 
   useEffect(() => {
     const u1 = subscribeRegistrationDb(
@@ -61,12 +76,50 @@ export function AdminRegistrationDbPage() {
     )
     const u2 = subscribeRegistrationUpdates(setUpdates)
     const u3 = subscribeEvents(setEvents)
+    const u4 = subscribeCloudSheetConfig(setCloudConfig)
     return () => {
       u1()
       u2()
       u3()
+      u4()
     }
   }, [])
+
+  const runCloudSync = useCallback(
+    async (url, silent = false) => {
+      if (!url || syncingRef.current) return
+      syncingRef.current = true
+      setSyncing(true)
+      try {
+        const res = await syncFromCloudSheet(url, studentsRef.current, user?.email)
+        if (!silent || res.importedCount > 0) {
+          toast.success(
+            'Cloud Sheet Synced',
+            res.importedCount > 0
+              ? `${res.importedCount} new student(s) added (${res.skippedDuplicates} duplicate/existing skipped).`
+              : `Up to date (${res.skippedDuplicates} existing/duplicate row(s) skipped).`
+          )
+        }
+      } catch (err) {
+        const msg = err?.message || 'Unable to sync Cloud Sheet.'
+        await saveCloudSheetConfig({ lastError: msg }).catch(() => {})
+        if (!silent) toast.error('Cloud Sync Failed', msg)
+      } finally {
+        syncingRef.current = false
+        setSyncing(false)
+      }
+    },
+    [toast, user?.email]
+  )
+
+  useEffect(() => {
+    if (!cloudConfig?.sheetUrl || !cloudConfig?.autoSync) return () => {}
+    const ms = Math.max(15, Number(cloudConfig.intervalSeconds) || 30) * 1000
+    const timer = setInterval(() => {
+      runCloudSync(cloudConfig.sheetUrl, true)
+    }, ms)
+    return () => clearInterval(timer)
+  }, [cloudConfig?.sheetUrl, cloudConfig?.autoSync, cloudConfig?.intervalSeconds, runCloudSync])
 
   const existingIds = useMemo(
     () => new Set(students.map((s) => s.uniqueId || s.id)),
@@ -128,7 +181,8 @@ export function AdminRegistrationDbPage() {
         values,
         user?.email,
         studentModal.item,
-        existingIds
+        existingIds,
+        students
       )
       toast.success(
         studentModal.item ? 'Student Updated' : 'Student Added',
@@ -343,6 +397,40 @@ export function AdminRegistrationDbPage() {
           </button>
           <button
             type="button"
+            onClick={() => setCloudModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-royal/30 bg-blue-50/70 px-3.5 py-2 text-xs font-semibold text-royal hover:bg-blue-100/70"
+          >
+            <Cloud className="h-4 w-4" />
+            {cloudConfig?.sheetUrl ? 'Cloud Sheet Linked' : 'Link Cloud Sheet'}
+          </button>
+          {students.length > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  const fixed = await standardizeAllCollegeNames(students, user?.email)
+                  toast.success(
+                    'College Names Checked',
+                    fixed > 0
+                      ? `Standardized ${fixed} student record(s) to clean College Name format.`
+                      : 'All college names are already in standard format.'
+                  )
+                } catch (err) {
+                  toast.error('Format Failed', err?.message || 'Unable to standardize college names.')
+                } finally {
+                  setBusy(false)
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-navy hover:bg-slate-50"
+            >
+              <Sparkles className="h-4 w-4 text-gold" />
+              Format College Names
+            </button>
+          )}
+          <button
+            type="button"
             onClick={() => setImportOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
           >
@@ -359,6 +447,52 @@ export function AdminRegistrationDbPage() {
           </button>
         </div>
       </div>
+
+      {cloudConfig?.sheetUrl && (
+        <div className="saas-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold ${
+                cloudConfig.autoSync
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              <Cloud className="h-3.5 w-3.5" />
+              {cloudConfig.autoSync
+                ? `Auto-Sync ON (every ${cloudConfig.intervalSeconds || 30}s)`
+                : 'Cloud Sheet Linked (Manual Sync)'}
+            </span>
+            {cloudConfig.lastSyncedAt && (
+              <span className="text-slate-600">
+                Last synced: {new Date(cloudConfig.lastSyncedAt).toLocaleTimeString()} ·{' '}
+                {cloudConfig.lastSyncedCount || 0} new
+              </span>
+            )}
+            {cloudConfig.lastError && (
+              <span className="font-medium text-red-600">{cloudConfig.lastError}</span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={() => runCloudSync(cloudConfig.sheetUrl, false)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-navy px-3 py-1.5 font-semibold text-white hover:bg-navy-light disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 text-gold ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? 'Syncing...' : 'Sync Now'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCloudModalOpen(true)}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-navy hover:bg-slate-50"
+            >
+              Settings
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Portal Sheet Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -607,9 +741,22 @@ export function AdminRegistrationDbPage() {
       <ExcelImportModal
         open={importOpen}
         existingIds={existingIds}
+        existingStudents={students}
         loading={busy}
         onImport={handleExcelImport}
         onClose={() => setImportOpen(false)}
+      />
+
+      <CloudSheetModal
+        open={cloudModalOpen}
+        initialConfig={cloudConfig}
+        syncing={syncing}
+        onSaveAndSync={async (cfg) => {
+          await saveCloudSheetConfig(cfg)
+          await runCloudSync(cfg.sheetUrl, false)
+          setCloudModalOpen(false)
+        }}
+        onClose={() => setCloudModalOpen(false)}
       />
 
       <ConfirmModal

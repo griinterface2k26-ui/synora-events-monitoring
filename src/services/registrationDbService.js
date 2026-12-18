@@ -6,6 +6,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   writeBatch,
 } from 'firebase/firestore'
 import * as XLSX from 'xlsx'
@@ -29,6 +30,90 @@ export const EXCEL_TEMPLATE_COLUMNS = [
   { header: 'Unique ID', required: false, example: 'SYN26-0001', note: 'Optional (auto-generated if blank)' },
 ]
 
+export function normalizePhone(raw) {
+  const digits = String(raw || '').replace(/[\s\-()+]/g, '')
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return digits.slice(2)
+  }
+  return digits
+}
+
+export function normalizeTransactionId(raw) {
+  return String(raw || '').trim().toUpperCase()
+}
+
+const LOWERCASE_WORDS = new Set(['of', 'for', 'and', 'in', 'the', 'at', 'to', 'on', 'by'])
+const TYPO_MAP = {
+  goverment: 'Government',
+  governament: 'Government',
+  govenment: 'Government',
+  govt: 'Government',
+  colledge: 'College',
+  institue: 'Institute',
+  institude: 'Institute',
+  univercity: 'University',
+  enginnering: 'Engineering',
+  enginering: 'Engineering',
+  technolgy: 'Technology',
+  techonology: 'Technology',
+  womans: "Women's",
+  womens: 'Women',
+}
+
+export function normalizeCollegeName(raw, knownColleges = []) {
+  let cleaned = sanitizeText(String(raw || ''))
+    .replace(/\.([A-Za-z])/g, '. $1')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) return ''
+
+  const words = cleaned.split(' ').map((word, idx) => {
+    const bare = word.toLowerCase().replace(/[^a-z']/g, '')
+    if (TYPO_MAP[bare]) return TYPO_MAP[bare]
+    // Preserve initials like M. or V. or acronyms like IIT, GRI, PSG
+    if (/^[A-Za-z]\.$/.test(word)) return word.toUpperCase()
+    if (/^[A-Z]{2,6}$/.test(word)) return word
+    const lower = word.toLowerCase()
+    if (idx > 0 && LOWERCASE_WORDS.has(lower)) return lower
+    return lower.charAt(0).toUpperCase() + lower.slice(1)
+  })
+  cleaned = words.join(' ')
+
+  const key = cleaned.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const matched = knownColleges.find(
+    (c) => String(c || '').toLowerCase().replace(/[^a-z0-9]/g, '') === key
+  )
+  return matched || cleaned
+}
+
+export function findDuplicateRegistration(
+  { phone, transactionId },
+  existingStudents = [],
+  excludeUniqueId = null
+) {
+  const normPhone = normalizePhone(phone)
+  const normTxn = normalizeTransactionId(transactionId)
+
+  for (const s of existingStudents) {
+    const sId = s.uniqueId || s.id
+    if (excludeUniqueId && sId === excludeUniqueId) continue
+    if (normPhone && normalizePhone(s.phone) === normPhone) {
+      return {
+        field: 'Mobile Number',
+        value: phone,
+        existing: s,
+      }
+    }
+    if (normTxn && normalizeTransactionId(s.transactionId) === normTxn) {
+      return {
+        field: 'Transaction ID',
+        value: transactionId,
+        existing: s,
+      }
+    }
+  }
+  return null
+}
 function formatExcelDateValue(raw) {
   if (raw === null || raw === undefined || raw === '') return ''
   if (typeof raw === 'number' && raw > 20000) {
@@ -83,7 +168,13 @@ export function subscribeRegistrationUpdates(callback, onError) {
   )
 }
 
-export async function saveStudentRegistration(data, adminEmail, existingStudent = null, existingIds = new Set()) {
+export async function saveStudentRegistration(
+  data,
+  adminEmail,
+  existingStudent = null,
+  existingIds = new Set(),
+  existingStudents = []
+) {
   if (!db) throw new Error('Firebase is not configured.')
 
   const isEdit = Boolean(existingStudent)
@@ -92,6 +183,21 @@ export async function saveStudentRegistration(data, adminEmail, existingStudent 
     ? existingStudent.uniqueId || existingStudent.id
     : rawId || generateStudentUniqueId(new Set(existingIds))
 
+  // Enforce unique Mobile Number and Transaction ID
+  const dup = findDuplicateRegistration(
+    { phone: data.phone, transactionId: data.transactionId },
+    existingStudents,
+    isEdit ? uniqueId : null
+  )
+  if (dup) {
+    throw new Error(
+      `Duplicate ${dup.field}: "${dup.value}" is already registered under ${dup.existing.uniqueId} (${dup.existing.studentName}).`
+    )
+  }
+
+  const knownColleges = existingStudents.map((s) => s.collegeName).filter(Boolean)
+  const formattedCollege = normalizeCollegeName(data.collegeName, knownColleges)
+
   const payload = {
     uniqueId,
     timestamp: sanitizeText(data.timestamp || (isEdit ? existingStudent.timestamp || '' : new Date().toLocaleString())),
@@ -99,7 +205,7 @@ export async function saveStudentRegistration(data, adminEmail, existingStudent 
     programme: sanitizeText(data.programme || ''),
     email: sanitizeText(data.email || ''),
     phone: sanitizeText(data.phone || ''),
-    collegeName: sanitizeText(data.collegeName),
+    collegeName: formattedCollege,
     department: sanitizeText(data.department || ''),
     year: sanitizeText(data.year || ''),
     paymentDate: sanitizeText(data.paymentDate || ''),
@@ -246,7 +352,104 @@ export async function deleteStudentRegistration(uniqueId) {
   await batch.commit()
 }
 
-export function parseRegistrationExcelFile(file, existingIds = new Set()) {
+export function parseRegistrationSheetRows(rawRows, existingStudents = [], existingIdsOverride = null) {
+  const usedIds = new Set(
+    existingIdsOverride || existingStudents.map((s) => s.uniqueId || s.id).filter(Boolean)
+  )
+  const usedPhones = new Set(existingStudents.map((s) => normalizePhone(s.phone)).filter(Boolean))
+  const usedTxns = new Set(
+    existingStudents.map((s) => normalizeTransactionId(s.transactionId)).filter(Boolean)
+  )
+  const knownColleges = existingStudents.map((s) => s.collegeName).filter(Boolean)
+
+  const validRows = []
+  const invalidRows = []
+  let seqCounter = usedIds.size + 1
+
+  rawRows.forEach((row, index) => {
+    const norm = {}
+    Object.entries(row).forEach(([k, v]) => {
+      norm[String(k).trim().toLowerCase().replace(/[^a-z0-9]/g, '')] = v ?? ''
+    })
+
+    const studentName = String(norm.fullname || norm.studentname || norm.name || norm.participantname || '').trim()
+    const rawCollege = String(norm.college || norm.collegename || norm.institution || '').trim()
+    const rawUniqueId = String(norm.uniqueid || norm.registrationid || norm.regid || norm.id || '').trim()
+    const timestamp = formatExcelDateValue(norm.timestamp)
+    const programme = String(norm.programme || norm.program || '').trim()
+    const department = String(norm.department || norm.dept || norm.course || '').trim()
+    const year = String(norm.year || norm.yearofstudy || '').trim()
+    const paymentDate = formatExcelDateValue(norm.paymentdate)
+    const transactionId = String(norm.transactionid || norm.txnid || '').trim()
+    const eventName = String(norm.event || norm.eventname || '').trim()
+    const paymentProof = String(norm.paymentproof || '').trim()
+    const teamName = String(norm.teamname || norm.team || '').trim()
+    const phone = String(norm.phone || norm.mobile || norm.contact || '').trim()
+    const email = String(norm.email || norm.mail || '').trim()
+
+    if (!studentName || !rawCollege) {
+      invalidRows.push({ rowNumber: index + 2, reason: 'Missing Full Name or College' })
+      return
+    }
+
+    const normPhone = normalizePhone(phone)
+    if (normPhone && usedPhones.has(normPhone)) {
+      invalidRows.push({
+        rowNumber: index + 2,
+        reason: `Duplicate Mobile Number (${phone})`,
+        isDuplicate: true,
+      })
+      return
+    }
+
+    const normTxn = normalizeTransactionId(transactionId)
+    if (normTxn && usedTxns.has(normTxn)) {
+      invalidRows.push({
+        rowNumber: index + 2,
+        reason: `Duplicate Transaction ID (${transactionId})`,
+        isDuplicate: true,
+      })
+      return
+    }
+
+    const collegeName = normalizeCollegeName(rawCollege, knownColleges)
+    if (collegeName && !knownColleges.includes(collegeName)) {
+      knownColleges.push(collegeName)
+    }
+
+    let uniqueId = normalizeRegistrationId(rawUniqueId)
+    if (!uniqueId || usedIds.has(uniqueId)) {
+      uniqueId = generateSequentialUniqueId(usedIds, seqCounter)
+      seqCounter += 1
+    } else {
+      usedIds.add(uniqueId)
+    }
+
+    if (normPhone) usedPhones.add(normPhone)
+    if (normTxn) usedTxns.add(normTxn)
+
+    validRows.push({
+      uniqueId,
+      timestamp,
+      studentName: sanitizeText(studentName),
+      programme: sanitizeText(programme),
+      email: sanitizeText(email),
+      phone: sanitizeText(phone),
+      collegeName,
+      department: sanitizeText(department),
+      year: sanitizeText(year),
+      paymentDate,
+      transactionId: sanitizeText(transactionId),
+      eventName: sanitizeText(eventName),
+      paymentProof,
+      teamName: sanitizeText(teamName),
+    })
+  })
+
+  return { validRows, invalidRows }
+}
+
+export function parseRegistrationExcelFile(file, existingIds = new Set(), existingStudents = []) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = (e) => {
@@ -258,64 +461,7 @@ export function parseRegistrationExcelFile(file, existingIds = new Set()) {
           return
         }
         const rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet], { defval: '' })
-        const usedIds = new Set(existingIds)
-        const validRows = []
-        const invalidRows = []
-        let seqCounter = usedIds.size + 1
-
-        rawRows.forEach((row, index) => {
-          const norm = {}
-          Object.entries(row).forEach(([k, v]) => {
-            norm[String(k).trim().toLowerCase().replace(/[^a-z0-9]/g, '')] = v ?? ''
-          })
-
-          const studentName = String(norm.fullname || norm.studentname || norm.name || norm.participantname || '').trim()
-          const collegeName = String(norm.college || norm.collegename || norm.institution || '').trim()
-          const rawUniqueId = String(norm.uniqueid || norm.registrationid || norm.regid || norm.id || '').trim()
-          const timestamp = formatExcelDateValue(norm.timestamp)
-          const programme = String(norm.programme || norm.program || '').trim()
-          const department = String(norm.department || norm.dept || norm.course || '').trim()
-          const year = String(norm.year || norm.yearofstudy || '').trim()
-          const paymentDate = formatExcelDateValue(norm.paymentdate)
-          const transactionId = String(norm.transactionid || norm.txnid || '').trim()
-          const eventName = String(norm.event || norm.eventname || '').trim()
-          const paymentProof = String(norm.paymentproof || '').trim()
-          const teamName = String(norm.teamname || norm.team || '').trim()
-          const phone = String(norm.phone || norm.mobile || norm.contact || '').trim()
-          const email = String(norm.email || norm.mail || '').trim()
-
-          if (!studentName || !collegeName) {
-            invalidRows.push({ rowNumber: index + 2, reason: 'Missing Full Name or College' })
-            return
-          }
-
-          let uniqueId = normalizeRegistrationId(rawUniqueId)
-          if (!uniqueId || usedIds.has(uniqueId)) {
-            uniqueId = generateSequentialUniqueId(usedIds, seqCounter)
-            seqCounter += 1
-          } else {
-            usedIds.add(uniqueId)
-          }
-
-          validRows.push({
-            uniqueId,
-            timestamp,
-            studentName: sanitizeText(studentName),
-            programme: sanitizeText(programme),
-            email: sanitizeText(email),
-            phone: sanitizeText(phone),
-            collegeName: sanitizeText(collegeName),
-            department: sanitizeText(department),
-            year: sanitizeText(year),
-            paymentDate,
-            transactionId: sanitizeText(transactionId),
-            eventName: sanitizeText(eventName),
-            paymentProof,
-            teamName: sanitizeText(teamName),
-          })
-        })
-
-        resolve({ validRows, invalidRows })
+        resolve(parseRegistrationSheetRows(rawRows, existingStudents, existingIds))
       } catch (err) {
         reject(err)
       }
@@ -608,4 +754,132 @@ export async function lookupStudentByUniqueId(rawId) {
   if (snap.exists()) return snap.data()
   const legacySnap = await getDoc(doc(db, 'participantDirectory', cleanId))
   return legacySnap.exists() ? legacySnap.data() : null
+}
+
+export function buildGoogleSheetCsvUrl(rawUrl) {
+  const trimmed = String(rawUrl || '').trim()
+  if (!trimmed) return ''
+
+  // Already a published CSV link
+  if (trimmed.includes('/pub?') && trimmed.includes('output=csv')) return trimmed
+  if (trimmed.includes('/pubhtml')) {
+    return trimmed.replace('/pubhtml', '/pub?output=csv')
+  }
+  if (trimmed.includes('/pub')) {
+    const sep = trimmed.includes('?') ? '&' : '?'
+    return `${trimmed}${sep}output=csv`
+  }
+
+  // Standard Google Sheet URL: https://docs.google.com/spreadsheets/d/<ID>/edit#gid=0
+  const idMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/)
+  if (idMatch) {
+    const sheetId = idMatch[1]
+    const gidMatch = trimmed.match(/[?&#]gid=(\d+)/)
+    const gidParam = gidMatch ? `&gid=${gidMatch[1]}` : ''
+    return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv${gidParam}`
+  }
+
+  return trimmed
+}
+
+export function subscribeCloudSheetConfig(callback, onError) {
+  if (!db) return () => {}
+  return onSnapshot(
+    doc(db, 'settings', 'cloudSheetSync'),
+    (snap) => {
+      callback(snap.exists() ? snap.data() : null)
+    },
+    onError
+  )
+}
+
+export async function saveCloudSheetConfig(config) {
+  if (!db) throw new Error('Firebase is not configured.')
+  await setDoc(
+    doc(db, 'settings', 'cloudSheetSync'),
+    {
+      ...config,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  )
+}
+
+export async function syncFromCloudSheet(rawUrl, existingStudents = [], adminEmail = 'Admin') {
+  const csvUrl = buildGoogleSheetCsvUrl(rawUrl)
+  if (!csvUrl) throw new Error('Please enter a valid Google Sheet or CSV URL.')
+
+  const res = await fetch(csvUrl, { cache: 'no-store' })
+  if (!res.ok) {
+    throw new Error(
+      `Failed to fetch Cloud Sheet (HTTP ${res.status}). Make sure the Google Sheet is shared as "Anyone with the link (Viewer)" or "Published to web as CSV".`
+    )
+  }
+
+  const csvText = await res.text()
+  const lowerStart = csvText.trim().slice(0, 60).toLowerCase()
+  if (lowerStart.startsWith('<!doctype') || lowerStart.startsWith('<html')) {
+    throw new Error(
+      'Google Sheet returned a login page instead of CSV. Please set Share → "Anyone with the link (Viewer)" or File → Share → Publish to web (CSV).'
+    )
+  }
+
+  const workbook = XLSX.read(csvText, { type: 'string' })
+  const firstSheet = workbook.SheetNames[0]
+  if (!firstSheet) {
+    return { importedCount: 0, skippedDuplicates: 0, invalidCount: 0, totalRows: 0 }
+  }
+
+  const rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet], { defval: '' })
+  const { validRows, invalidRows } = parseRegistrationSheetRows(rawRows, existingStudents)
+
+  if (validRows.length > 0) {
+    await importRegistrationStudents(validRows, `${adminEmail || 'Admin'} (Cloud Sheet Sync)`)
+  }
+
+  const skippedDuplicates = invalidRows.filter((r) => r.isDuplicate).length
+  const invalidCount = invalidRows.length - skippedDuplicates
+
+  await saveCloudSheetConfig({
+    sheetUrl: rawUrl,
+    lastSyncedAt: new Date().toISOString(),
+    lastSyncedCount: validRows.length,
+    lastSkippedDuplicates: skippedDuplicates,
+    lastError: '',
+  })
+
+  return {
+    importedCount: validRows.length,
+    skippedDuplicates,
+    invalidCount,
+    totalRows: rawRows.length,
+  }
+}
+
+export async function standardizeAllCollegeNames(students = [], adminEmail = 'Admin') {
+  if (!db) throw new Error('Firebase is not configured.')
+  const knownColleges = []
+  const updatesNeeded = []
+
+  students.forEach((s) => {
+    const formatted = normalizeCollegeName(s.collegeName, knownColleges)
+    if (formatted && !knownColleges.includes(formatted)) {
+      knownColleges.push(formatted)
+    }
+    if (formatted && formatted !== s.collegeName) {
+      updatesNeeded.push({ student: s, formatted })
+    }
+  })
+
+  for (const { student, formatted } of updatesNeeded) {
+    await saveStudentRegistration(
+      { ...student, collegeName: formatted },
+      adminEmail,
+      student,
+      new Set(),
+      students
+    )
+  }
+
+  return updatesNeeded.length
 }

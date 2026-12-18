@@ -6,7 +6,7 @@ import {
   parseRegistrationExcelFile,
 } from '../../services/registrationDbService'
 
-export function ExcelImportModal({ open, existingIds, loading, onImport, onClose }) {
+export function ExcelImportModal({ open, existingIds, existingStudents = [], loading, onImport, onClose }) {
   const [parsed, setParsed] = useState(null)
   const [error, setError] = useState('')
   const [fileName, setFileName] = useState('')
@@ -20,7 +20,7 @@ export function ExcelImportModal({ open, existingIds, loading, onImport, onClose
     setParsed(null)
     setFileName(file.name)
     try {
-      const res = await parseRegistrationExcelFile(file, existingIds)
+      const res = await parseRegistrationExcelFile(file, existingIds, existingStudents)
       setParsed(res)
     } catch (err) {
       setError(err?.message || 'Unable to parse Excel file.')
