@@ -9,7 +9,7 @@ import {
   setDoc,
   writeBatch,
 } from 'firebase/firestore'
-import * as XLSX from 'xlsx'
+import { buildStyledSheet, XLSX } from '../utils/excelFormatter'
 import { db } from './firebaseClient'
 import { normalizeRegistrationId, sanitizeText } from '../utils/crypto'
 import { formatDateTime, slugifyId } from '../utils/formatters'
@@ -892,22 +892,7 @@ export function downloadRegistrationExcelTemplate() {
       'Unique ID': '',
     },
   ]
-  const ws = XLSX.utils.json_to_sheet(sampleRow)
-  ws['!cols'] = [
-    { wch: 20 },
-    { wch: 22 },
-    { wch: 26 },
-    { wch: 26 },
-    { wch: 14 },
-    { wch: 38 },
-    { wch: 20 },
-    { wch: 14 },
-    { wch: 14 },
-    { wch: 22 },
-    { wch: 28 },
-    { wch: 32 },
-    { wch: 14 },
-  ]
+  const ws = buildStyledSheet(sampleRow)
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Sheet1')
   XLSX.writeFile(wb, 'SYNORA_Registration_Template.xlsx')
@@ -921,8 +906,9 @@ function sanitizeFileName(name, fallback = 'Export') {
   return (name || fallback).replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '_').slice(0, 64)
 }
 
-function mapStudentExportRow(s) {
+function mapStudentExportRow(s, idx) {
   return {
+    'S.No': idx + 1,
     'Unique ID': s.uniqueId,
     Timestamp: s.timestamp || '',
     'Full Name': s.studentName,
@@ -945,7 +931,7 @@ export function exportRegistrationSheetToExcel(students, options = {}) {
     sheetName = 'Master Registrations',
   } = options
   const rows = students.map(mapStudentExportRow)
-  const ws = XLSX.utils.json_to_sheet(rows)
+  const ws = buildStyledSheet(rows)
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(sheetName, 'Registrations'))
   XLSX.writeFile(wb, fileName)
@@ -988,7 +974,7 @@ export function exportUpdatedRecordsToExcel(updates) {
     'Updated By': u.updatedBy || '',
     'Updated At': formatDateTime(u.updatedAt),
   }))
-  const ws = XLSX.utils.json_to_sheet(rows)
+  const ws = buildStyledSheet(rows)
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Updated Records')
   XLSX.writeFile(wb, 'SYNORA_Updated_Registrations.xlsx')
@@ -999,7 +985,7 @@ export function exportAllSheetsWorkbook(students, updates) {
 
   XLSX.utils.book_append_sheet(
     wb,
-    XLSX.utils.json_to_sheet(students.map(mapStudentExportRow)),
+    buildStyledSheet(students.map(mapStudentExportRow)),
     'Master Sheet'
   )
 
@@ -1016,7 +1002,7 @@ export function exportAllSheetsWorkbook(students, updates) {
     'Updated By': u.updatedBy || '',
     'Updated At': formatDateTime(u.updatedAt),
   }))
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(updateRows), 'Updated Records')
+  XLSX.utils.book_append_sheet(wb, buildStyledSheet(updateRows), 'Updated Records')
 
   // Separate sheet per Event
   const byEvent = new Map()
@@ -1035,7 +1021,7 @@ export function exportAllSheetsWorkbook(students, updates) {
       counter += 1
     }
     usedNames.add(sheetName)
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(list.map(mapStudentExportRow)), sheetName)
+    XLSX.utils.book_append_sheet(wb, buildStyledSheet(list.map(mapStudentExportRow)), sheetName)
   })
 
   XLSX.writeFile(wb, 'SYNORA_All_Registration_Sheets.xlsx')

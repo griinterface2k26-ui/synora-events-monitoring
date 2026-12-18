@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx'
+import { buildStyledSheet, XLSX } from '../utils/excelFormatter'
 import { formatDateTime } from '../utils/formatters'
 
 export function exportWinnersToExcel(winners, filename = 'SYNORA_Winners.xlsx', sheetName = 'Winners') {
@@ -20,24 +20,7 @@ export function exportWinnersToExcel(winners, filename = 'SYNORA_Winners.xlsx', 
     'Published At': formatDateTime(w.publishedAt),
   }))
 
-  const worksheet = XLSX.utils.json_to_sheet(rows)
-  worksheet['!cols'] = [
-    { wch: 6 },
-    { wch: 28 },
-    { wch: 28 },
-    { wch: 18 },
-    { wch: 20 },
-    { wch: 15 },
-    { wch: 16 },
-    { wch: 24 },
-    { wch: 28 },
-    { wch: 18 },
-    { wch: 32 },
-    { wch: 12 },
-    { wch: 20 },
-    { wch: 22 },
-    { wch: 22 },
-  ]
+  const worksheet = buildStyledSheet(rows)
 
   const workbook = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName)
@@ -89,13 +72,13 @@ export function exportSummaryReportToExcel({ winners, events, filename = 'SYNORA
     }
   })
 
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(winnerRows), 'All Winner Entries')
+  XLSX.utils.book_append_sheet(workbook, buildStyledSheet(winnerRows), 'All Winner Entries')
   XLSX.utils.book_append_sheet(
     workbook,
-    XLSX.utils.json_to_sheet(Object.values(collegeMap)),
+    buildStyledSheet(Object.values(collegeMap)),
     'College Summary'
   )
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(eventRows), 'Event Summary')
+  XLSX.utils.book_append_sheet(workbook, buildStyledSheet(eventRows), 'Event Summary')
   XLSX.writeFile(workbook, filename)
 }
 
