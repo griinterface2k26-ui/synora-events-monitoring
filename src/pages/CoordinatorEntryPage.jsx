@@ -428,11 +428,17 @@ export function CoordinatorEntryPage() {
                   </p>
                   <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 text-slate-700">
                     <span><strong>College:</strong> {matchedStudent.collegeName || '—'}</span>
+                    <span><strong>Programme:</strong> {matchedStudent.programme || '—'}</span>
                     <span><strong>Department:</strong> {matchedStudent.department || '—'}</span>
+                    <span><strong>Year:</strong> {matchedStudent.year || '—'}</span>
                     <span><strong>Event:</strong> {matchedStudent.eventName || '—'}</span>
-                    <span><strong>Team:</strong> {matchedStudent.teamName || '—'}</span>
-                    {matchedStudent.year && <span><strong>Year:</strong> {matchedStudent.year}</span>}
-                    {matchedStudent.phone && <span><strong>Phone:</strong> {matchedStudent.phone}</span>}
+                    <span><strong>Phone:</strong> {matchedStudent.phone || '—'}</span>
+                    {matchedStudent.transactionId && (
+                      <span><strong>Txn ID:</strong> {matchedStudent.transactionId}</span>
+                    )}
+                    {matchedStudent.teamName && (
+                      <span><strong>Team:</strong> {matchedStudent.teamName}</span>
+                    )}
                   </div>
                 </div>
               )}

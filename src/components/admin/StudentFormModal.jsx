@@ -26,13 +26,17 @@ export function StudentFormModal({
     defaultValues: {
       uniqueId: '',
       studentName: '',
+      programme: '',
+      email: '',
+      phone: '',
       collegeName: '',
       department: '',
-      eventName: '',
-      teamName: '',
       year: '',
-      phone: '',
-      email: '',
+      paymentDate: '',
+      transactionId: '',
+      eventName: '',
+      paymentProof: '',
+      teamName: '',
     },
   })
 
@@ -43,24 +47,32 @@ export function StudentFormModal({
           ? {
               uniqueId: initialStudent.uniqueId || initialStudent.id || '',
               studentName: initialStudent.studentName || '',
+              programme: initialStudent.programme || '',
+              email: initialStudent.email || '',
+              phone: initialStudent.phone || '',
               collegeName: initialStudent.collegeName || '',
               department: initialStudent.department || '',
-              eventName: initialStudent.eventName || '',
-              teamName: initialStudent.teamName || '',
               year: initialStudent.year || '',
-              phone: initialStudent.phone || '',
-              email: initialStudent.email || '',
+              paymentDate: initialStudent.paymentDate || '',
+              transactionId: initialStudent.transactionId || '',
+              eventName: initialStudent.eventName || '',
+              paymentProof: initialStudent.paymentProof || '',
+              teamName: initialStudent.teamName || '',
             }
           : {
               uniqueId: generateStudentUniqueId(new Set(existingIds)),
               studentName: '',
+              programme: '',
+              email: '',
+              phone: '',
               collegeName: '',
               department: '',
-              eventName: '',
-              teamName: '',
               year: '',
-              phone: '',
-              email: '',
+              paymentDate: '',
+              transactionId: '',
+              eventName: '',
+              paymentProof: '',
+              teamName: '',
             }
       )
     }
@@ -92,7 +104,7 @@ export function StudentFormModal({
             <FormField
               label="Unique ID"
               error={errors.uniqueId?.message}
-              hint="Auto-generated unique ID (cannot be changed after creation)."
+              hint="Auto-generated unique ID (locked after creation)."
             >
               <div className="flex gap-2">
                 <input
@@ -118,27 +130,35 @@ export function StudentFormModal({
               </div>
             </FormField>
 
-            <FormField label="Student Name" required error={errors.studentName?.message}>
+            <FormField label="Full Name" required error={errors.studentName?.message}>
               <input type="text" placeholder="Full Name" className={inputClass} {...register('studentName')} />
             </FormField>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="College Name" required error={errors.collegeName?.message}>
+            <FormField label="College" required error={errors.collegeName?.message}>
               <input type="text" placeholder="College / University Name" className={inputClass} {...register('collegeName')} />
             </FormField>
 
-            <FormField label="Department" error={errors.department?.message}>
-              <input type="text" placeholder="e.g., MCA / B.Sc. CS" className={inputClass} {...register('department')} />
+            <FormField label="Programme" error={errors.programme?.message}>
+              <input type="text" placeholder="e.g., B.Sc. (CS / IT / AI / DS)" className={inputClass} {...register('programme')} />
             </FormField>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-3">
-            <FormField label="Registered Event" error={errors.eventName?.message}>
+            <FormField label="Department" error={errors.department?.message}>
+              <input type="text" placeholder="e.g., Computer Science" className={inputClass} {...register('department')} />
+            </FormField>
+
+            <FormField label="Year" error={errors.year?.message}>
+              <input type="text" placeholder="e.g., Final Year" className={inputClass} {...register('year')} />
+            </FormField>
+
+            <FormField label="Event" error={errors.eventName?.message}>
               <input
                 type="text"
                 list="reg-db-events-list"
-                placeholder="Event Name"
+                placeholder="Registered Event"
                 className={inputClass}
                 {...register('eventName')}
               />
@@ -148,24 +168,32 @@ export function StudentFormModal({
                 ))}
               </datalist>
             </FormField>
-
-            <FormField label="Team Name (Optional)" error={errors.teamName?.message}>
-              <input type="text" placeholder="If team event" className={inputClass} {...register('teamName')} />
-            </FormField>
-
-            <FormField label="Year of Study" error={errors.year?.message}>
-              <input type="text" placeholder="e.g., II Year" className={inputClass} {...register('year')} />
-            </FormField>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="Phone (Optional)" error={errors.phone?.message}>
+            <FormField label="Phone" error={errors.phone?.message}>
               <input type="text" placeholder="10-digit mobile" className={inputClass} {...register('phone')} />
             </FormField>
-            <FormField label="Email (Optional)" error={errors.email?.message}>
-              <input type="email" placeholder="student@college.edu" className={inputClass} {...register('email')} />
+            <FormField label="Email" error={errors.email?.message}>
+              <input type="email" placeholder="student@gmail.com" className={inputClass} {...register('email')} />
             </FormField>
           </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <FormField label="Payment Date" error={errors.paymentDate?.message}>
+              <input type="text" placeholder="YYYY-MM-DD" className={inputClass} {...register('paymentDate')} />
+            </FormField>
+            <FormField label="Transaction ID" error={errors.transactionId?.message}>
+              <input type="text" placeholder="UPI / Payment Ref" className={`${inputClass} font-mono`} {...register('transactionId')} />
+            </FormField>
+            <FormField label="Team Name (Optional)" error={errors.teamName?.message}>
+              <input type="text" placeholder="If team event" className={inputClass} {...register('teamName')} />
+            </FormField>
+          </div>
+
+          <FormField label="Payment Proof URL (Optional)" error={errors.paymentProof?.message}>
+            <input type="text" placeholder="https://drive.google.com/..." className={inputClass} {...register('paymentProof')} />
+          </FormField>
 
           <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
             <button
@@ -188,4 +216,3 @@ export function StudentFormModal({
     </div>
   )
 }
-

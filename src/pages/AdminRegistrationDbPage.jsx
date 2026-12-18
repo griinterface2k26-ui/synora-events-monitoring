@@ -183,10 +183,11 @@ export function AdminRegistrationDbPage() {
     },
     {
       key: 'studentName',
-      header: 'Student Name',
+      header: 'Full Name',
       render: (r) => (
         <div>
           <p className="font-semibold text-navy">{r.studentName}</p>
+          {r.programme && <p className="text-xs text-slate-500">{r.programme}</p>}
           {r.teamName && <p className="text-xs text-royal font-medium">Team: {r.teamName}</p>}
         </div>
       ),
@@ -205,6 +206,27 @@ export function AdminRegistrationDbPage() {
       key: 'eventName',
       header: 'Event',
       render: (r) => <span className="text-xs font-medium text-navy">{r.eventName || '—'}</span>,
+    },
+    {
+      key: 'payment',
+      header: 'Payment / Txn ID',
+      render: (r) => (
+        <div className="text-xs text-slate-600">
+          {r.transactionId && <p className="font-mono font-semibold text-navy">{r.transactionId}</p>}
+          {r.paymentDate && <p>{r.paymentDate}</p>}
+          {r.paymentProof && (
+            <a
+              href={r.paymentProof}
+              target="_blank"
+              rel="noreferrer"
+              className="text-royal font-semibold hover:underline"
+            >
+              View Proof ↗
+            </a>
+          )}
+          {!r.transactionId && !r.paymentDate && !r.paymentProof && '—'}
+        </div>
+      ),
     },
     {
       key: 'contact',
