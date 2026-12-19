@@ -25,6 +25,7 @@ import {
   exportUpdatedRecordsToExcel,
   groupStudentsBySingleEvent,
   importRegistrationStudents,
+  normalizeCollegeName,
   saveCloudSheetConfig,
   saveStudentRegistration,
   splitStudentEvents,
@@ -54,6 +55,7 @@ export function AdminRegistrationDbPage() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [eventFilter, setEventFilter] = useState('')
+  const [participationFilter, setParticipationFilter] = useState('')
   const [collegeFilter, setCollegeFilter] = useState('')
 
   const [studentModal, setStudentModal] = useState({ open: false, item: null })
@@ -128,10 +130,21 @@ export function AdminRegistrationDbPage() {
     [students]
   )
 
-  const collegeOptions = useMemo(() => {
-    const unique = Array.from(new Set(students.map((s) => s.collegeName).filter(Boolean))).sort()
-    return unique.map((c) => ({ value: c, label: c }))
+  const canonicalColleges = useMemo(() => {
+    const known = []
+    students.forEach((s) => {
+      const formatted = normalizeCollegeName(s.collegeName, known)
+      if (formatted && !known.includes(formatted)) {
+        known.push(formatted)
+      }
+    })
+    return known.sort((a, b) => a.localeCompare(b))
   }, [students])
+
+  const collegeOptions = useMemo(
+    () => canonicalColleges.map((c) => ({ value: c, label: c })),
+    [canonicalColleges]
+  )
 
   const eventOptions = useMemo(() => {
     const uniqueSet = new Set()
@@ -146,8 +159,13 @@ export function AdminRegistrationDbPage() {
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase()
     return students.filter((s) => {
-      if (eventFilter && !splitStudentEvents(s.eventName).includes(eventFilter)) return false
-      if (collegeFilter && s.collegeName !== collegeFilter) return false
+      const evList = splitStudentEvents(s.eventName)
+      if (eventFilter && !evList.includes(eventFilter)) return false
+      if (participationFilter === 'single' && evList.length !== 1) return false
+      if (participationFilter === 'multiple' && evList.length < 2) return false
+      if (collegeFilter && normalizeCollegeName(s.collegeName, canonicalColleges) !== collegeFilter) {
+        return false
+      }
       if (!q) return true
       return (
         s.uniqueId?.toLowerCase().includes(q) ||
@@ -157,7 +175,17 @@ export function AdminRegistrationDbPage() {
         s.teamName?.toLowerCase().includes(q)
       )
     })
-  }, [students, search, eventFilter, collegeFilter])
+  }, [students, search, eventFilter, participationFilter, collegeFilter, canonicalColleges])
+
+  const singleEventStudents = useMemo(
+    () => students.filter((s) => splitStudentEvents(s.eventName).length === 1),
+    [students]
+  )
+
+  const multiEventStudents = useMemo(
+    () => students.filter((s) => splitStudentEvents(s.eventName).length >= 2),
+    [students]
+  )
 
   const filteredUpdates = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -603,6 +631,16 @@ export function AdminRegistrationDbPage() {
                 options: eventOptions,
               },
               {
+                key: 'participation',
+                label: 'Participation',
+                value: participationFilter,
+                onChange: setParticipationFilter,
+                options: [
+                  { value: 'single', label: 'Single Event Only (1)' },
+                  { value: 'multiple', label: 'Both / Multiple Events (2+)' },
+                ],
+              },
+              {
                 key: 'college',
                 label: 'College',
                 value: collegeFilter,
@@ -625,6 +663,62 @@ export function AdminRegistrationDbPage() {
 
       {tab === 'events' && (
         <div className="space-y-6">
+          {multiEventStudents.length > 0 && (
+            <div className="space-y-3">
+              <div className="saas-card flex items-center justify-between rounded-2xl border-l-4 border-l-gold px-5 py-3.5">
+                <div>
+                  <h2 className="font-display text-base font-bold text-navy">
+                    Both / Multiple Events (2+ Events)
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    {multiEventStudents.length} participant(s) registered for multiple events
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => exportSingleEventSheet('Multiple Events (2+)', multiEventStudents)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5 text-emerald-600" />
+                  Export Multiple Events
+                </button>
+              </div>
+              <DataTable
+                columns={masterColumns}
+                data={multiEventStudents}
+                rowKey={(r) => `multi-${r.uniqueId || r.id}`}
+              />
+            </div>
+          )}
+
+          {singleEventStudents.length > 0 && (
+            <div className="space-y-3">
+              <div className="saas-card flex items-center justify-between rounded-2xl border-l-4 border-l-royal px-5 py-3.5">
+                <div>
+                  <h2 className="font-display text-base font-bold text-navy">
+                    Single Event Only (1 Event)
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    {singleEventStudents.length} participant(s) registered for one event only
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => exportSingleEventSheet('Single Event Only', singleEventStudents)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5 text-emerald-600" />
+                  Export Single Event Only
+                </button>
+              </div>
+              <DataTable
+                columns={masterColumns}
+                data={singleEventStudents}
+                rowKey={(r) => `single-${r.uniqueId || r.id}`}
+              />
+            </div>
+          )}
+
           {studentsByEvent.length === 0 ? (
             <DataTable
               columns={masterColumns}

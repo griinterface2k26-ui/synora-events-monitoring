@@ -43,7 +43,28 @@ export function normalizeTransactionId(raw) {
 }
 
 const LOWERCASE_WORDS = new Set(['of', 'for', 'and', 'in', 'the', 'at', 'to', 'on', 'by'])
+const NON_ACRONYM_UPPER = new Set([
+  'OF',
+  'FOR',
+  'AND',
+  'IN',
+  'THE',
+  'AT',
+  'TO',
+  'ON',
+  'BY',
+  'ARTS',
+  'SCIENCE',
+  'COLLEGE',
+  'WOMEN',
+  'MENS',
+  'TECH',
+])
 const TYPO_MAP = {
+  ffor: 'for',
+  muthaiah: 'Muthiah',
+  thiagarajan: 'Thiagarajar',
+  "art's": 'Arts',
   goverment: 'Government',
   governament: 'Government',
   govenment: 'Government',
@@ -60,9 +81,29 @@ const TYPO_MAP = {
   womens: 'Women',
 }
 
+function levenshtein(a, b) {
+  if (a === b) return 0
+  if (!a.length) return b.length
+  if (!b.length) return a.length
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => i)
+  for (let j = 1; j <= b.length; j += 1) {
+    let prev = dp[0]
+    dp[0] = j
+    for (let i = 1; i <= a.length; i += 1) {
+      const temp = dp[i]
+      dp[i] =
+        a[i - 1] === b[j - 1] ? prev : Math.min(prev, dp[i - 1], dp[i]) + 1
+      prev = temp
+    }
+  }
+  return dp[a.length]
+}
+
 export function normalizeCollegeName(raw, knownColleges = []) {
   let cleaned = sanitizeText(String(raw || ''))
     .replace(/\.([A-Za-z])/g, '. $1')
+    .replace(/,\s*(dindigul|madurai|chennai|trichy|coimbatore|salem|erode|karur)\b.*$/i, '')
+    .replace(/\b(college|engineering|women|science|arts|technology|institute)\s+(dindigul|madurai|chennai|trichy|coimbatore)\b$/i, '$1')
     .replace(/\s+/g, ' ')
     .trim()
   if (!cleaned) return ''
@@ -70,20 +111,30 @@ export function normalizeCollegeName(raw, knownColleges = []) {
   const words = cleaned.split(' ').map((word, idx) => {
     const bare = word.toLowerCase().replace(/[^a-z']/g, '')
     if (TYPO_MAP[bare]) return TYPO_MAP[bare]
-    // Preserve initials like M. or V. or acronyms like IIT, GRI, PSG
+    // Preserve initials like M. or V. or short acronyms like GTN, RVS, SSM, IIT
     if (/^[A-Za-z]\.$/.test(word)) return word.toUpperCase()
-    if (/^[A-Z]{2,6}$/.test(word)) return word
-    const lower = word.toLowerCase()
+    if (/^[A-Z]{2,5}$/.test(word) && !NON_ACRONYM_UPPER.has(word)) return word
+    const lower = word.toLowerCase().replace(/[^a-z0-9'.-]/g, '')
     if (idx > 0 && LOWERCASE_WORDS.has(lower)) return lower
     return lower.charAt(0).toUpperCase() + lower.slice(1)
   })
   cleaned = words.join(' ')
 
   const key = cleaned.toLowerCase().replace(/[^a-z0-9]/g, '')
-  const matched = knownColleges.find(
+  const exactMatch = knownColleges.find(
     (c) => String(c || '').toLowerCase().replace(/[^a-z0-9]/g, '') === key
   )
-  return matched || cleaned
+  if (exactMatch) return exactMatch
+
+  if (key.length >= 12) {
+    const fuzzyMatch = knownColleges.find((c) => {
+      const cKey = String(c || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+      return cKey.length >= 12 && Math.abs(cKey.length - key.length) <= 2 && levenshtein(cKey, key) <= 2
+    })
+    if (fuzzyMatch) return fuzzyMatch
+  }
+
+  return cleaned
 }
 
 export function findDuplicateRegistration(
@@ -1179,15 +1230,45 @@ export async function standardizeAllCollegeNames(students = [], adminEmail = 'Ad
     }
   })
 
-  for (const { student, formatted } of updatesNeeded) {
-    await saveStudentRegistration(
-      { ...student, collegeName: formatted },
-      adminEmail,
-      student,
-      new Set(),
-      students
-    )
+  if (updatesNeeded.length === 0) return 0
+
+  const now = serverTimestamp()
+  // Batch 4 writes per updated student + 1 college write -> chunk at 80 = 400 writes
+  for (let i = 0; i < updatesNeeded.length; i += 80) {
+    const batch = writeBatch(db)
+    updatesNeeded.slice(i, i + 80).forEach(({ student, formatted }) => {
+      const uid = student.uniqueId || student.id
+      const collegeId = `col-${slugifyId(formatted)}`
+      batch.set(doc(db, 'colleges', collegeId), { collegeId, collegeName: formatted, updatedAt: now }, { merge: true })
+      batch.set(doc(db, 'registrationDatabase', uid), { collegeName: formatted, updatedAt: now }, { merge: true })
+      batch.set(doc(db, 'registrationLookup', uid), { collegeName: formatted, updatedAt: now }, { merge: true })
+      batch.set(doc(db, 'participants', uid), { collegeId, collegeName: formatted, updatedAt: now }, { merge: true })
+      batch.set(doc(db, 'participantDirectory', uid), { collegeId, collegeName: formatted, updatedAt: now }, { merge: true })
+    })
+    await batch.commit()
   }
+
+  // Log standardization summary in Updated Records Sheet
+  const logRef = doc(collection(db, 'registrationUpdates'))
+  const logBatch = writeBatch(db)
+  logBatch.set(logRef, {
+    updateId: logRef.id,
+    actionType: 'UPDATED',
+    uniqueId: 'COLLEGE-MERGE',
+    studentName: `${updatesNeeded.length} Record(s) Standardized`,
+    collegeName: `${knownColleges.length} Canonical College(s)`,
+    eventName: 'All Events',
+    changes: [
+      {
+        field: 'College Name Normalization',
+        oldValue: 'Duplicate / typo variants',
+        newValue: `${updatesNeeded.length} student record(s) merged into canonical College Names`,
+      },
+    ],
+    updatedBy: adminEmail || 'Admin',
+    updatedAt: now,
+  })
+  await logBatch.commit()
 
   return updatesNeeded.length
 }
