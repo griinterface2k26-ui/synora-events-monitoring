@@ -57,7 +57,6 @@ export function AdminRegistrationDbPage() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [eventFilter, setEventFilter] = useState('')
-  const [participationFilter, setParticipationFilter] = useState('')
   const [collegeFilter, setCollegeFilter] = useState('')
 
   const [studentModal, setStudentModal] = useState({ open: false, item: null })
@@ -153,18 +152,29 @@ export function AdminRegistrationDbPage() {
     students.forEach((s) => {
       splitStudentEvents(s.eventName).forEach((ev) => uniqueSet.add(ev))
     })
-    return Array.from(uniqueSet)
-      .sort((a, b) => a.localeCompare(b))
-      .map((e) => ({ value: e, label: e }))
+    return [
+      { value: '__SINGLE__', label: 'Single Event Only (1)' },
+      { value: '__MULTIPLE__', label: 'Both / Multiple Events (2+)' },
+      ...Array.from(uniqueSet)
+        .sort((a, b) => a.localeCompare(b))
+        .map((e) => ({ value: e, label: e })),
+    ]
   }, [students])
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase()
     return students.filter((s) => {
       const evList = splitStudentEvents(s.eventName)
-      if (eventFilter && !evList.includes(eventFilter)) return false
-      if (participationFilter === 'single' && evList.length !== 1) return false
-      if (participationFilter === 'multiple' && evList.length < 2) return false
+      if (eventFilter === '__SINGLE__' && evList.length !== 1) return false
+      if (eventFilter === '__MULTIPLE__' && evList.length < 2) return false
+      if (
+        eventFilter &&
+        eventFilter !== '__SINGLE__' &&
+        eventFilter !== '__MULTIPLE__' &&
+        !evList.includes(eventFilter)
+      ) {
+        return false
+      }
       if (collegeFilter && normalizeCollegeName(s.collegeName, canonicalColleges) !== collegeFilter) {
         return false
       }
@@ -177,7 +187,7 @@ export function AdminRegistrationDbPage() {
         s.teamName?.toLowerCase().includes(q)
       )
     })
-  }, [students, search, eventFilter, participationFilter, collegeFilter, canonicalColleges])
+  }, [students, search, eventFilter, collegeFilter, canonicalColleges])
 
   const singleEventStudents = useMemo(
     () => students.filter((s) => splitStudentEvents(s.eventName).length === 1),
@@ -281,6 +291,13 @@ export function AdminRegistrationDbPage() {
 
   const masterColumns = [
     {
+      key: 'sno',
+      header: 'S.No',
+      render: (_, idx) => (
+        <span className="font-mono text-xs font-semibold text-slate-500">{idx + 1}</span>
+      ),
+    },
+    {
       key: 'uniqueId',
       header: 'Unique ID',
       render: (r) => (
@@ -326,7 +343,26 @@ export function AdminRegistrationDbPage() {
     {
       key: 'eventName',
       header: 'Event',
-      render: (r) => <span className="text-xs font-medium text-navy">{r.eventName || '—'}</span>,
+      render: (r) => {
+        const list = splitStudentEvents(r.eventName)
+        if (list.length === 0) return <span className="text-xs text-slate-400">—</span>
+        return (
+          <div className="flex flex-wrap gap-1.5">
+            {list.map((ev) => (
+              <span
+                key={ev}
+                className={`inline-flex rounded-md px-2 py-0.5 text-xs font-medium ${
+                  list.length >= 2
+                    ? 'border border-blue-200 bg-blue-50 text-royal'
+                    : 'bg-slate-100 text-navy'
+                }`}
+              >
+                {ev}
+              </span>
+            ))}
+          </div>
+        )
+      },
     },
     {
       key: 'payment',
@@ -387,6 +423,13 @@ export function AdminRegistrationDbPage() {
   ]
 
   const updateColumns = [
+    {
+      key: 'sno',
+      header: 'S.No',
+      render: (_, idx) => (
+        <span className="font-mono text-xs font-semibold text-slate-500">{idx + 1}</span>
+      ),
+    },
     {
       key: 'uniqueId',
       header: 'Unique ID',
@@ -630,7 +673,7 @@ export function AdminRegistrationDbPage() {
                   printStudentsSheet(
                     'Registration Database — Master Sheet',
                     filteredStudents,
-                    eventFilter || collegeFilter || participationFilter
+                    eventFilter || collegeFilter
                       ? 'Filtered View'
                       : 'All Registered Students'
                   )
@@ -698,16 +741,6 @@ export function AdminRegistrationDbPage() {
                 value: eventFilter,
                 onChange: setEventFilter,
                 options: eventOptions,
-              },
-              {
-                key: 'participation',
-                label: 'Participation',
-                value: participationFilter,
-                onChange: setParticipationFilter,
-                options: [
-                  { value: 'single', label: 'Single Event Only (1)' },
-                  { value: 'multiple', label: 'Both / Multiple Events (2+)' },
-                ],
               },
               {
                 key: 'college',
