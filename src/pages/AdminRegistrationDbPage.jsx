@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   History,
   Plus,
+  Printer,
   RefreshCw,
   Sparkles,
   Trash2,
@@ -36,6 +37,7 @@ import {
   syncFromCloudSheet,
 } from '../services/registrationDbService'
 import { formatDateTime } from '../utils/formatters'
+import { printHtmlTable } from '../utils/printTable'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { SearchFilterBar } from '../components/common/SearchFilterBar'
@@ -203,6 +205,25 @@ export function AdminRegistrationDbPage() {
     () => groupStudentsBySingleEvent(students),
     [students]
   )
+
+  const printStudentsSheet = (title, list, subtitle = '') => {
+    printHtmlTable({
+      title,
+      subtitle,
+      columns: [
+        { header: 'S.No', align: 'center', accessor: (_, idx) => idx + 1 },
+        { header: 'Unique ID', align: 'center', accessor: (r) => r.uniqueId || '—' },
+        { header: 'Full Name', accessor: (r) => r.studentName || '—' },
+        { header: 'Programme', accessor: (r) => r.programme || '—' },
+        { header: 'College', accessor: (r) => r.collegeName || '—' },
+        { header: 'Dept / Year', accessor: (r) => [r.department, r.year].filter(Boolean).join(' · ') || '—' },
+        { header: 'Event', accessor: (r) => r.eventName || '—' },
+        { header: 'Phone', align: 'center', accessor: (r) => r.phone || '—' },
+        { header: 'Txn ID', accessor: (r) => r.transactionId || '—' },
+      ],
+      rows: list,
+    })
+  }
 
   const handleSaveStudent = async (values) => {
     setBusy(true)
@@ -594,24 +615,72 @@ export function AdminRegistrationDbPage() {
             </>
           )}
           {tab === 'master' && students.length > 0 && (
-            <button
-              type="button"
-              onClick={() => exportRegistrationSheetToExcel(filteredStudents)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
-            >
-              <Download className="h-4 w-4 text-emerald-600" />
-              Export Master Sheet
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => exportRegistrationSheetToExcel(filteredStudents)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
+              >
+                <Download className="h-4 w-4 text-emerald-600" />
+                Export Master Sheet
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  printStudentsSheet(
+                    'Registration Database — Master Sheet',
+                    filteredStudents,
+                    eventFilter || collegeFilter || participationFilter
+                      ? 'Filtered View'
+                      : 'All Registered Students'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
+              >
+                <Printer className="h-4 w-4 text-royal" />
+                Print Master Sheet
+              </button>
+            </>
           )}
           {tab === 'updated' && updates.length > 0 && (
-            <button
-              type="button"
-              onClick={() => exportUpdatedRecordsToExcel(filteredUpdates)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
-            >
-              <Download className="h-4 w-4 text-emerald-600" />
-              Export Updated Sheet
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => exportUpdatedRecordsToExcel(filteredUpdates)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
+              >
+                <Download className="h-4 w-4 text-emerald-600" />
+                Export Updated Sheet
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  printHtmlTable({
+                    title: 'Registration Database — Updated Records Sheet',
+                    columns: [
+                      { header: 'S.No', align: 'center', accessor: (_, idx) => idx + 1 },
+                      { header: 'Action', align: 'center', accessor: (r) => r.actionType || 'UPDATED' },
+                      { header: 'Unique ID', align: 'center', accessor: (r) => r.uniqueId || '—' },
+                      { header: 'Student Name', accessor: (r) => r.studentName || '—' },
+                      { header: 'College', accessor: (r) => r.collegeName || '—' },
+                      {
+                        header: 'Changes',
+                        accessor: (r) =>
+                          (r.changes || [])
+                            .map((c) => `${c.field}: ${c.oldValue} -> ${c.newValue}`)
+                            .join(' | ') || '—',
+                      },
+                      { header: 'Updated By', accessor: (r) => r.updatedBy || '—' },
+                    ],
+                    rows: filteredUpdates,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
+              >
+                <Printer className="h-4 w-4 text-royal" />
+                Print Updated Sheet
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -674,14 +743,30 @@ export function AdminRegistrationDbPage() {
                     {multiEventStudents.length} participant(s) registered for multiple events
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => exportSingleEventSheet('Multiple Events (2+)', multiEventStudents)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
-                >
-                  <Download className="h-3.5 w-3.5 text-emerald-600" />
-                  Export Multiple Events
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printStudentsSheet(
+                        'Both / Multiple Events (2+ Events)',
+                        multiEventStudents,
+                        'Participants registered in 2 or more events'
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-royal" />
+                    Print
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportSingleEventSheet('Multiple Events (2+)', multiEventStudents)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5 text-emerald-600" />
+                    Export Multiple Events
+                  </button>
+                </div>
               </div>
               <DataTable
                 columns={masterColumns}
@@ -702,14 +787,30 @@ export function AdminRegistrationDbPage() {
                     {singleEventStudents.length} participant(s) registered for one event only
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => exportSingleEventSheet('Single Event Only', singleEventStudents)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
-                >
-                  <Download className="h-3.5 w-3.5 text-emerald-600" />
-                  Export Single Event Only
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printStudentsSheet(
+                        'Single Event Only (1 Event)',
+                        singleEventStudents,
+                        'Participants registered in one event only'
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-royal" />
+                    Print
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportSingleEventSheet('Single Event Only', singleEventStudents)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5 text-emerald-600" />
+                    Export Single Event Only
+                  </button>
+                </div>
               </div>
               <DataTable
                 columns={masterColumns}
@@ -734,14 +835,30 @@ export function AdminRegistrationDbPage() {
                     <h2 className="font-display text-base font-bold text-navy">{eventName}</h2>
                     <p className="text-xs text-slate-600">{eventStudents.length} registered student(s)</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => exportSingleEventSheet(eventName, eventStudents)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
-                  >
-                    <Download className="h-3.5 w-3.5 text-emerald-600" />
-                    Export Event Sheet
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        printStudentsSheet(
+                          `Event Sheet — ${eventName}`,
+                          eventStudents,
+                          `${eventStudents.length} registered student(s)`
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-royal" />
+                      Print Event Sheet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportSingleEventSheet(eventName, eventStudents)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                    >
+                      <Download className="h-3.5 w-3.5 text-emerald-600" />
+                      Export Event Sheet
+                    </button>
+                  </div>
                 </div>
                 <DataTable
                   columns={masterColumns}

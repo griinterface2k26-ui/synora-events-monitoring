@@ -7,8 +7,10 @@ import {
   Edit3,
   LogOut,
   Plus,
+  Printer,
   Search,
   Trash2,
+  User,
   UserCheck,
   Users,
 } from 'lucide-react'
@@ -23,6 +25,7 @@ import {
 } from '../services/winnerService'
 import { DEFAULT_PRIZE_CONFIG, WINNER_STATUS } from '../utils/constants'
 import { formatDateTime } from '../utils/formatters'
+import { printHtmlTable } from '../utils/printTable'
 import { useToast } from '../contexts/ToastContext'
 import { AccessCodeGate } from '../components/coordinator/AccessCodeGate'
 import { SubmissionPreviewModal } from '../components/coordinator/SubmissionPreviewModal'
@@ -45,6 +48,8 @@ export function CoordinatorEntryPage() {
   const [submitting, setSubmitting] = useState(false)
   const [editingEntry, setEditingEntry] = useState(null)
   const [savingEdit, setSavingEdit] = useState(false)
+  const [entryType, setEntryType] = useState('individual')
+  const [teamSize, setTeamSize] = useState(2)
 
   useEffect(() => {
     const u1 = subscribeEvents((rows) => setEvents(rows.filter((e) => e.isActive !== false)))
@@ -104,10 +109,43 @@ export function CoordinatorEntryPage() {
     },
   })
 
-  const { fields, append, remove } = useFieldArray({ control, name: 'teamMembers' })
+  const { fields, append, remove, replace } = useFieldArray({ control, name: 'teamMembers' })
 
   const watchEventId = watch('eventId')
   const watchRegId = watch('registrationId')
+  const watchTeamMembers = watch('teamMembers')
+
+  const handleEntryTypeChange = (nextType) => {
+    setEntryType(nextType)
+    const current = watchTeamMembers || []
+    if (nextType === 'individual') {
+      setValue('teamName', '')
+      const first = current[0] || {
+        name: watch('participantName') || '',
+        registrationId: watchRegId || '',
+      }
+      replace([first])
+    } else {
+      const targetCount = Math.max(2, Math.min(10, teamSize || 2))
+      setTeamSize(targetCount)
+      const next = [...current]
+      while (next.length < targetCount) {
+        next.push({ name: '', registrationId: '' })
+      }
+      replace(next.slice(0, targetCount))
+    }
+  }
+
+  const handleTeamSizeChange = (count) => {
+    const targetCount = Math.max(2, Math.min(10, Number(count) || 2))
+    setTeamSize(targetCount)
+    const current = watchTeamMembers || []
+    const next = [...current]
+    while (next.length < targetCount) {
+      next.push({ name: '', registrationId: '' })
+    }
+    replace(next.slice(0, targetCount))
+  }
 
   useEffect(() => {
     if (coordinatorSession?.label) {
@@ -150,11 +188,13 @@ export function CoordinatorEntryPage() {
         if (found.collegeName) {
           setValue('collegeName', found.collegeName, { shouldValidate: true })
         }
-        if (fields.length === 0 && (found.studentName || found.participantName)) {
-          append({
-            name: found.studentName || found.participantName,
-            registrationId: found.uniqueId || found.registrationId || raw.toUpperCase(),
-          })
+        if ((fields.length === 0 || entryType === 'individual') && (found.studentName || found.participantName)) {
+          replace([
+            {
+              name: found.studentName || found.participantName,
+              registrationId: found.uniqueId || found.registrationId || raw.toUpperCase(),
+            },
+          ])
         }
       } else {
         setMatchedStudent(null)
@@ -204,7 +244,15 @@ export function CoordinatorEntryPage() {
       }
     }
 
-    setPreviewData({ ...values, subEventId: values.eventId })
+    setPreviewData({
+      ...values,
+      subEventId: values.eventId,
+      teamName: entryType === 'individual' ? '' : values.teamName,
+      teamMembers:
+        entryType === 'individual'
+          ? (values.teamMembers || []).slice(0, 1)
+          : values.teamMembers || [],
+    })
   }
 
   const handleFinalSubmit = async () => {
@@ -491,41 +539,116 @@ export function CoordinatorEntryPage() {
             </FormField>
           </div>
 
-          {/* Team Members (1 to 10 max) */}
+          {/* Entry Type Selector: Individual vs Team */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-navy">Participation Type</p>
+                <p className="text-xs text-slate-500">
+                  Choose Individual (1 member) or Team (select how many members).
+                </p>
+              </div>
+              <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+                <button
+                  type="button"
+                  onClick={() => handleEntryTypeChange('individual')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                    entryType === 'individual'
+                      ? 'bg-navy text-white shadow-xs'
+                      : 'text-slate-600 hover:text-navy'
+                  }`}
+                >
+                  <User className="h-3.5 w-3.5" />
+                  Individual (1 Member)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleEntryTypeChange('team')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                    entryType === 'team'
+                      ? 'bg-navy text-white shadow-xs'
+                      : 'text-slate-600 hover:text-navy'
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  Team (Multiple)
+                </button>
+              </div>
+            </div>
+
+            {entryType === 'team' && (
+              <div className="grid gap-4 sm:grid-cols-2 border-t border-slate-200/80 pt-4">
+                <FormField label="Team Name (Optional)" error={errors.teamName?.message}>
+                  <input
+                    type="text"
+                    placeholder="e.g., Code Wizards"
+                    className={inputClass}
+                    {...register('teamName')}
+                  />
+                </FormField>
+
+                <FormField label="Number of Team Members" hint="Select how many members are in this team">
+                  <select
+                    value={teamSize}
+                    onChange={(e) => handleTeamSizeChange(e.target.value)}
+                    className={inputClass}
+                  >
+                    {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
+                      <option key={num} value={num}>
+                        {num} Members
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3">
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-royal" />
                 <span className="text-sm font-semibold text-navy">
-                  Team Members ({fields.length}/10 max)
+                  {entryType === 'individual'
+                    ? 'Member 1 Details (Individual)'
+                    : `Team Members (${fields.length}/10 max)`}
                 </span>
               </div>
-              <button
-                type="button"
-                disabled={fields.length >= 10}
-                onClick={() => append({ name: '', registrationId: '' })}
-                className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-3 py-1.5 text-xs font-semibold text-royal hover:bg-blue-50 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Team Member
-              </button>
+              {entryType === 'team' && (
+                <button
+                  type="button"
+                  disabled={fields.length >= 10}
+                  onClick={() => {
+                    append({ name: '', registrationId: '' })
+                    setTeamSize(Math.min(10, fields.length + 1))
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-3 py-1.5 text-xs font-semibold text-royal hover:bg-blue-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Team Member
+                </button>
+              )}
             </div>
 
             {fields.length === 0 ? (
               <p className="text-xs text-slate-500">
-                Click &ldquo;Add Team Member&rdquo; to add Team Member 1 up to Team Member 10.
+                {entryType === 'individual'
+                  ? 'Enter Participant / Member 1 details or look up by Unique ID above.'
+                  : 'Select the number of team members above to add their details.'}
               </p>
             ) : (
               <div className="space-y-2.5">
                 {fields.map((field, index) => (
                   <div key={field.id} className="flex flex-col gap-2 sm:flex-row sm:items-start">
                     <span className="inline-flex h-10 shrink-0 items-center rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-navy sm:w-32">
-                      Team Member {index + 1}
+                      {entryType === 'individual' ? 'Member 1' : `Team Member ${index + 1}`}
                     </span>
                     <div className="flex-1">
                       <input
                         type="text"
-                        placeholder={`Team Member ${index + 1} Full Name`}
+                        placeholder={
+                          entryType === 'individual'
+                            ? 'Member 1 Full Name'
+                            : `Team Member ${index + 1} Full Name`
+                        }
                         className={inputClass}
                         {...register(`teamMembers.${index}.name`)}
                       />
@@ -541,14 +664,19 @@ export function CoordinatorEntryPage() {
                       className={`${inputClass} sm:w-44 font-mono uppercase`}
                       {...register(`teamMembers.${index}.registrationId`)}
                     />
-                    <button
-                      type="button"
-                      onClick={() => remove(index)}
-                      className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-red-600 hover:bg-red-50"
-                      aria-label={`Remove Team Member ${index + 1}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {entryType === 'team' && fields.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          remove(index)
+                          setTeamSize(Math.max(2, fields.length - 1))
+                        }}
+                        className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-red-600 hover:bg-red-50"
+                        aria-label={`Remove Team Member ${index + 1}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -588,13 +716,45 @@ export function CoordinatorEntryPage() {
 
       {/* Coordinator Submission History */}
       <div className="space-y-4">
-        <div className="saas-card rounded-2xl px-5 py-4">
-          <h2 className="font-display text-lg font-bold text-navy">
-            Your Venue Submission History
-          </h2>
-          <p className="text-xs text-slate-600">
-            Real-time status synced from Firestore. You can edit entries while they remain PENDING.
-          </p>
+        <div className="saas-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4">
+          <div>
+            <h2 className="font-display text-lg font-bold text-navy">
+              Your Venue Submission History
+            </h2>
+            <p className="text-xs text-slate-600">
+              Real-time status synced from Firestore. You can edit entries while they remain PENDING.
+            </p>
+          </div>
+          {submissions.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                printHtmlTable({
+                  title: `Coordinator Submission Sheet — ${coordinatorSession.label}`,
+                  subtitle: `Authorized Events: ${authorizedEvents.map((e) => e.eventName).join(', ')}`,
+                  columns: [
+                    { header: 'S.No', align: 'center', accessor: (_, idx) => idx + 1 },
+                    { header: 'Event', accessor: (r) => r.eventName || '—' },
+                    { header: 'Participant / Team', accessor: (r) => r.participantName || '—' },
+                    {
+                      header: 'Team Members',
+                      accessor: (r) =>
+                        (r.teamMembers || []).map((m) => m.name).filter(Boolean).join(', ') || '—',
+                    },
+                    { header: 'Reg ID', align: 'center', accessor: (r) => r.registrationId || '—' },
+                    { header: 'College', accessor: (r) => r.collegeName || '—' },
+                    { header: 'Prize', align: 'center', accessor: (r) => r.prizePosition || '—' },
+                    { header: 'Status', align: 'center', accessor: (r) => r.status || '—' },
+                  ],
+                  rows: submissions,
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-navy shadow-xs hover:bg-slate-50"
+            >
+              <Printer className="h-4 w-4 text-royal" />
+              Print Submission Sheet
+            </button>
+          )}
         </div>
 
         <DataTable
