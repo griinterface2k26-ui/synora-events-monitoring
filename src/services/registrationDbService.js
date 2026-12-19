@@ -945,14 +945,29 @@ export function exportSingleEventSheet(eventName, eventStudents) {
   })
 }
 
-export function exportAllEventsSeparately(students) {
+export function splitStudentEvents(rawEventName) {
+  const parts = String(rawEventName || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+  return parts.length > 0 ? Array.from(new Set(parts)) : []
+}
+
+export function groupStudentsBySingleEvent(students = []) {
   const byEvent = new Map()
   students.forEach((s) => {
-    const key = s.eventName || 'Unassigned Event'
-    if (!byEvent.has(key)) byEvent.set(key, [])
-    byEvent.get(key).push(s)
+    const events = splitStudentEvents(s.eventName)
+    const keys = events.length > 0 ? events : ['Unassigned Event']
+    keys.forEach((key) => {
+      if (!byEvent.has(key)) byEvent.set(key, [])
+      byEvent.get(key).push(s)
+    })
   })
-  const entries = Array.from(byEvent.entries())
+  return Array.from(byEvent.entries()).sort(([a], [b]) => a.localeCompare(b))
+}
+
+export function exportAllEventsSeparately(students) {
+  const entries = groupStudentsBySingleEvent(students)
   entries.forEach(([eventName, eventStudents], idx) => {
     setTimeout(() => {
       exportSingleEventSheet(eventName, eventStudents)
@@ -1004,16 +1019,11 @@ export function exportAllSheetsWorkbook(students, updates) {
   }))
   XLSX.utils.book_append_sheet(wb, buildStyledSheet(updateRows), 'Updated Records')
 
-  // Separate sheet per Event
-  const byEvent = new Map()
-  students.forEach((s) => {
-    const key = s.eventName || 'Unassigned'
-    if (!byEvent.has(key)) byEvent.set(key, [])
-    byEvent.get(key).push(s)
-  })
+  // Separate sheet per single Event (splitting comma-separated multi-event entries)
+  const byEventEntries = groupStudentsBySingleEvent(students)
 
   const usedNames = new Set(['Master Sheet', 'Updated Records'])
-  byEvent.forEach((list, eventName) => {
+  byEventEntries.forEach(([eventName, list]) => {
     let sheetName = eventName.replace(/[\\/?*[\]:]/g, '').slice(0, 28).trim() || 'Event'
     let counter = 2
     while (usedNames.has(sheetName)) {

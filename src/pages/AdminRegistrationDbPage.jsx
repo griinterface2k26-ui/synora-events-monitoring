@@ -23,9 +23,11 @@ import {
   exportRegistrationSheetToExcel,
   exportSingleEventSheet,
   exportUpdatedRecordsToExcel,
+  groupStudentsBySingleEvent,
   importRegistrationStudents,
   saveCloudSheetConfig,
   saveStudentRegistration,
+  splitStudentEvents,
   standardizeAllCollegeNames,
   subscribeCloudSheetConfig,
   subscribeRegistrationDb,
@@ -132,14 +134,19 @@ export function AdminRegistrationDbPage() {
   }, [students])
 
   const eventOptions = useMemo(() => {
-    const unique = Array.from(new Set(students.map((s) => s.eventName).filter(Boolean))).sort()
-    return unique.map((e) => ({ value: e, label: e }))
+    const uniqueSet = new Set()
+    students.forEach((s) => {
+      splitStudentEvents(s.eventName).forEach((ev) => uniqueSet.add(ev))
+    })
+    return Array.from(uniqueSet)
+      .sort((a, b) => a.localeCompare(b))
+      .map((e) => ({ value: e, label: e }))
   }, [students])
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase()
     return students.filter((s) => {
-      if (eventFilter && s.eventName !== eventFilter) return false
+      if (eventFilter && !splitStudentEvents(s.eventName).includes(eventFilter)) return false
       if (collegeFilter && s.collegeName !== collegeFilter) return false
       if (!q) return true
       return (
@@ -164,15 +171,10 @@ export function AdminRegistrationDbPage() {
     })
   }, [updates, search])
 
-  const studentsByEvent = useMemo(() => {
-    const map = new Map()
-    students.forEach((s) => {
-      const key = s.eventName || 'Unassigned Event'
-      if (!map.has(key)) map.set(key, [])
-      map.get(key).push(s)
-    })
-    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b))
-  }, [students])
+  const studentsByEvent = useMemo(
+    () => groupStudentsBySingleEvent(students),
+    [students]
+  )
 
   const handleSaveStudent = async (values) => {
     setBusy(true)
