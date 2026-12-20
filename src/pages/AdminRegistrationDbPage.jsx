@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Award,
+  CheckCircle2,
   Cloud,
   Copy,
   Download,
@@ -12,6 +14,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  XCircle,
   Database,
 } from 'lucide-react'
 import { subscribeEvents } from '../services/eventService'
@@ -35,6 +38,7 @@ import {
   subscribeRegistrationDb,
   subscribeRegistrationUpdates,
   syncFromCloudSheet,
+  updateCertificateWritingStatus,
 } from '../services/registrationDbService'
 import { formatDateTime } from '../utils/formatters'
 import { printHtmlTable } from '../utils/printTable'
@@ -58,6 +62,8 @@ export function AdminRegistrationDbPage() {
   const [search, setSearch] = useState('')
   const [eventFilter, setEventFilter] = useState('')
   const [collegeFilter, setCollegeFilter] = useState('')
+  const [certView, setCertView] = useState('all') // 'all' | 'yes' | 'no'
+  const [certUpdatingId, setCertUpdatingId] = useState('')
 
   const [studentModal, setStudentModal] = useState({ open: false, item: null })
   const [importOpen, setImportOpen] = useState(false)
@@ -193,6 +199,40 @@ export function AdminRegistrationDbPage() {
     () => students.filter((s) => splitStudentEvents(s.eventName).length === 1),
     [students]
   )
+
+  const writtenYesStudents = useMemo(
+    () => filteredStudents.filter((s) => s.certificateWritten === 'Yes'),
+    [filteredStudents]
+  )
+
+  const writtenNoStudents = useMemo(
+    () => filteredStudents.filter((s) => s.certificateWritten !== 'Yes'),
+    [filteredStudents]
+  )
+
+  const totalWrittenYes = useMemo(
+    () => students.filter((s) => s.certificateWritten === 'Yes').length,
+    [students]
+  )
+
+  const certActiveList =
+    certView === 'yes' ? writtenYesStudents : certView === 'no' ? writtenNoStudents : filteredStudents
+
+  const handleSetCertificateWritten = async (student, status) => {
+    const uid = student.uniqueId || student.id
+    setCertUpdatingId(uid)
+    try {
+      await updateCertificateWritingStatus(uid, status, user?.email)
+      toast.success(
+        status === 'Yes' ? 'Marked Certificate Written (Yes)' : 'Marked Not Written (No)',
+        `${student.studentName} (${uid}) saved to ${status === 'Yes' ? 'Written – Yes' : 'Not Written – No'}.`
+      )
+    } catch (err) {
+      toast.error('Update Failed', err?.message || 'Could not update certificate status.')
+    } finally {
+      setCertUpdatingId('')
+    }
+  }
 
   const multiEventStudents = useMemo(
     () => students.filter((s) => splitStudentEvents(s.eventName).length >= 2),
@@ -424,6 +464,96 @@ export function AdminRegistrationDbPage() {
     },
   ]
 
+  const certColumns = [
+    {
+      key: 'sno',
+      header: 'S.No',
+      render: (_, idx) => (
+        <span className="font-mono text-xs font-semibold text-slate-500">{idx + 1}</span>
+      ),
+    },
+    {
+      key: 'uniqueId',
+      header: 'Unique ID',
+      render: (r) => (
+        <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs font-bold text-navy">
+          {r.uniqueId}
+        </span>
+      ),
+    },
+    {
+      key: 'studentName',
+      header: 'Participant Name',
+      render: (r) => (
+        <div>
+          <p className="font-semibold text-navy">{r.studentName}</p>
+          {r.programme && r.programme !== 'NA' && (
+            <p className="text-xs text-slate-500">{r.programme}</p>
+          )}
+        </div>
+      ),
+    },
+    { key: 'collegeName', header: 'College' },
+    {
+      key: 'eventName',
+      header: 'Event',
+      render: (r) => {
+        const list = splitStudentEvents(r.eventName)
+        return (
+          <div className="flex flex-wrap gap-1">
+            {list.map((ev) => (
+              <span
+                key={ev}
+                className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-navy"
+              >
+                {ev}
+              </span>
+            ))}
+          </div>
+        )
+      },
+    },
+    {
+      key: 'certificateWritten',
+      header: 'Certificate Written',
+      render: (r) => {
+        const isYes = r.certificateWritten === 'Yes'
+        const uid = r.uniqueId || r.id
+        const isSaving = certUpdatingId === uid
+        return (
+          <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => handleSetCertificateWritten(r, 'Yes')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                isYes
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-white hover:text-emerald-700'
+              }`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Yes
+            </button>
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => handleSetCertificateWritten(r, 'No')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                !isYes
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-white hover:text-amber-700'
+              }`}
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              No
+            </button>
+          </div>
+        )
+      },
+    },
+  ]
+
   const updateColumns = [
     {
       key: 'sno',
@@ -615,6 +745,16 @@ export function AdminRegistrationDbPage() {
           </button>
           <button
             type="button"
+            onClick={() => setTab('certWriting')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              tab === 'certWriting' ? 'bg-navy text-white shadow-xs' : 'text-slate-600 hover:bg-white/70 hover:text-navy'
+            }`}
+          >
+            <Award className="h-4 w-4 text-gold" />
+            Certification Writing ({totalWrittenYes}/{students.length})
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('updated')}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
               tab === 'updated' ? 'bg-navy text-white shadow-xs' : 'text-slate-600 hover:bg-white/70 hover:text-navy'
@@ -761,6 +901,131 @@ export function AdminRegistrationDbPage() {
             rowKey={(r) => r.uniqueId || r.id}
             emptyTitle="No students in Registration Database yet"
             emptyDescription="Add students manually or import your Excel registration sheet. Every student receives a Unique ID."
+          />
+        </div>
+      )}
+
+      {tab === 'certWriting' && (
+        <div className="space-y-4">
+          <div className="saas-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+            <div className="inline-flex flex-wrap gap-1.5 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setCertView('all')}
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                  certView === 'all' ? 'bg-navy text-white shadow-xs' : 'text-slate-600 hover:text-navy'
+                }`}
+              >
+                All Names ({filteredStudents.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCertView('yes')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                  certView === 'yes'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-emerald-700 hover:bg-white'
+                }`}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Written – Yes ({writtenYesStudents.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCertView('no')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                  certView === 'no'
+                    ? 'bg-amber-600 text-white shadow-xs'
+                    : 'text-amber-700 hover:bg-white'
+                }`}
+              >
+                <XCircle className="h-3.5 w-3.5" />
+                Not Written – No ({writtenNoStudents.length})
+              </button>
+            </div>
+
+            {certActiveList.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportRegistrationSheetToExcel(certActiveList, {
+                      fileName:
+                        certView === 'yes'
+                          ? 'SYNORA_Certificates_Written_Yes.xlsx'
+                          : certView === 'no'
+                            ? 'SYNORA_Certificates_Not_Written_No.xlsx'
+                            : 'SYNORA_Certification_Writing_All.xlsx',
+                      sheetName:
+                        certView === 'yes'
+                          ? 'Written Yes'
+                          : certView === 'no'
+                            ? 'Not Written No'
+                            : 'Certification Writing',
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5 text-emerald-600" />
+                  Export Excel ({certActiveList.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    printStudentsSheet(
+                      certView === 'yes'
+                        ? 'Certification Writing — Written (Yes)'
+                        : certView === 'no'
+                          ? 'Certification Writing — Not Written (No)'
+                          : 'Certification Writing — All Participants',
+                      certActiveList,
+                      `${certActiveList.length} participant(s)`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-navy hover:bg-slate-50"
+                >
+                  <Printer className="h-3.5 w-3.5 text-royal" />
+                  Print List
+                </button>
+              </div>
+            )}
+          </div>
+
+          <SearchFilterBar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search participant name, Unique ID, or College..."
+            filters={[
+              {
+                key: 'event',
+                label: 'Event',
+                value: eventFilter,
+                onChange: setEventFilter,
+                options: eventOptions,
+              },
+              {
+                key: 'college',
+                label: 'College',
+                value: collegeFilter,
+                onChange: setCollegeFilter,
+                options: collegeOptions,
+              },
+            ]}
+          />
+
+          <DataTable
+            columns={certColumns}
+            data={certActiveList}
+            loading={loading}
+            rowKey={(r) => `cert-${r.uniqueId || r.id}`}
+            emptyTitle={
+              certView === 'yes'
+                ? 'No certificates marked Yes yet'
+                : certView === 'no'
+                  ? 'All filtered participants have certificates written!'
+                  : 'No participants found'
+            }
+            emptyDescription="Use the Yes / No toggle on each participant row to track certificate writing."
           />
         </div>
       )}

@@ -1141,6 +1141,22 @@ export async function importRegistrationStudents(rows, adminEmail = 'Admin') {
   return rows.length
 }
 
+export async function updateCertificateWritingStatus(uniqueId, status, adminEmail = 'Admin') {
+  if (!db) throw new Error('Firebase is not configured.')
+  const value = status === 'Yes' ? 'Yes' : 'No'
+  await setDoc(
+    doc(db, 'registrationDatabase', uniqueId),
+    {
+      certificateWritten: value,
+      certificateUpdatedBy: adminEmail || 'Admin',
+      certificateUpdatedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  )
+  return value
+}
+
 export function downloadRegistrationExcelTemplate() {
   const sampleRow = [
     {
@@ -1189,6 +1205,7 @@ function mapStudentExportRow(s, idx) {
     'Transaction ID': s.transactionId || '',
     Event: s.eventName || '',
     'Payment Proof': s.paymentProof || '',
+    'Certificate Written': s.certificateWritten === 'Yes' ? 'Yes' : 'No',
   }
 }
 
