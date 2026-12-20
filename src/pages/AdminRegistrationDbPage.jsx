@@ -508,13 +508,13 @@ export function AdminRegistrationDbPage() {
                 try {
                   const fixed = await standardizeAllCollegeNames(students, user?.email)
                   toast.success(
-                    'College Names Checked',
+                    'Colleges & Events Merged',
                     fixed > 0
-                      ? `Standardized ${fixed} student record(s) to clean College Name format.`
-                      : 'All college names are already in standard format.'
+                      ? `Standardized and merged ${fixed} student record(s) across Colleges & Events.`
+                      : 'All college and event names are already merged and standardized.'
                   )
                 } catch (err) {
-                  toast.error('Format Failed', err?.message || 'Unable to standardize college names.')
+                  toast.error('Merge Failed', err?.message || 'Unable to merge college and event names.')
                 } finally {
                   setBusy(false)
                 }
@@ -522,7 +522,7 @@ export function AdminRegistrationDbPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-navy hover:bg-slate-50"
             >
               <Sparkles className="h-4 w-4 text-gold" />
-              Format College Names
+              Merge Colleges & Events
             </button>
           )}
           <button

@@ -828,7 +828,7 @@ export function parseRegistrationSheetRows(
       year: orNA(year),
       paymentDate: paymentDate || 'NA',
       transactionId: orNA(transactionId),
-      eventName: orNA(eventName),
+      eventName: normalizeEventString(eventName) || 'NA',
       paymentProof: paymentProof || 'NA',
       teamName: sanitizeText(teamName),
       _action: 'ADD',
@@ -1085,12 +1085,55 @@ export function exportSingleEventSheet(eventName, eventStudents) {
   })
 }
 
+export function normalizeSingleEventName(raw) {
+  const s = sanitizeText(String(raw || '')).trim()
+  if (!s) return ''
+  if (/^n\/?a$/i.test(s)) return 'NA'
+  const lower = s.toLowerCase()
+  if (lower.includes('paper presentation') || lower.includes('techvista')) {
+    return 'TechVista (Paper Presentation)'
+  }
+  if (lower.includes('prompt engineering') || lower.includes('promptx')) {
+    return 'PromptX (Prompt Engineering)'
+  }
+  if (lower.includes('bugbuster') || lower.includes('bug buster') || lower.includes('debugging')) {
+    return 'BugBusters (Debugging)'
+  }
+  if (lower.includes('brainbyte') || lower === 'quiz' || lower.includes('(quiz)')) {
+    return 'BrainByte (Quiz)'
+  }
+  if (lower.includes('ideaspark') || lower.includes('my idea')) {
+    return 'IdeaSpark (My Idea)'
+  }
+  if (lower.includes('techfusion') || lower.includes('hackathon')) {
+    return 'TechFusion (Software + Hardware Hackathon)'
+  }
+  if (lower.includes('code & chaos') || lower.includes('technical and fun')) {
+    return 'Code & Chaos (Technical and Fun)'
+  }
+  if (lower.includes('retech') || lower.includes('e-waste') || lower.includes('ewaste')) {
+    return 'ReTech Revolution (E-Waste)'
+  }
+  if (lower.includes('talent fiesta') || lower.includes('as you like it')) {
+    return 'Talent Fiesta (As You Like It)'
+  }
+  if (lower.includes('rj coder')) {
+    return 'RJ Coder'
+  }
+  return s
+}
+
 export function splitStudentEvents(rawEventName) {
   const parts = String(rawEventName || '')
     .split(',')
-    .map((p) => p.trim())
+    .map((p) => normalizeSingleEventName(p))
     .filter(Boolean)
   return parts.length > 0 ? Array.from(new Set(parts)) : []
+}
+
+export function normalizeEventString(rawEventName) {
+  const parts = splitStudentEvents(rawEventName)
+  return parts.length > 0 ? parts.join(', ') : ''
 }
 
 export function groupStudentsBySingleEvent(students = []) {
@@ -1310,12 +1353,17 @@ export async function standardizeAllCollegeNames(students = [], adminEmail = 'Ad
   const updatesNeeded = []
 
   students.forEach((s) => {
-    const formatted = normalizeCollegeName(s.collegeName, knownColleges)
-    if (formatted && !knownColleges.includes(formatted)) {
-      knownColleges.push(formatted)
+    const formattedCollege = normalizeCollegeName(s.collegeName, knownColleges) || 'NA'
+    if (formattedCollege && formattedCollege !== 'NA' && !knownColleges.includes(formattedCollege)) {
+      knownColleges.push(formattedCollege)
     }
-    if (formatted && formatted !== s.collegeName) {
-      updatesNeeded.push({ student: s, formatted })
+    const formattedEvent = normalizeEventString(s.eventName) || 'NA'
+    if (formattedCollege !== (s.collegeName || '') || formattedEvent !== (s.eventName || '')) {
+      updatesNeeded.push({
+        student: s,
+        formattedCollege,
+        formattedEvent,
+      })
     }
   })
 
@@ -1325,14 +1373,34 @@ export async function standardizeAllCollegeNames(students = [], adminEmail = 'Ad
   // Batch 4 writes per updated student + 1 college write -> chunk at 80 = 400 writes
   for (let i = 0; i < updatesNeeded.length; i += 80) {
     const batch = writeBatch(db)
-    updatesNeeded.slice(i, i + 80).forEach(({ student, formatted }) => {
+    updatesNeeded.slice(i, i + 80).forEach(({ student, formattedCollege, formattedEvent }) => {
       const uid = student.uniqueId || student.id
-      const collegeId = `col-${slugifyId(formatted)}`
-      batch.set(doc(db, 'colleges', collegeId), { collegeId, collegeName: formatted, updatedAt: now }, { merge: true })
-      batch.set(doc(db, 'registrationDatabase', uid), { collegeName: formatted, updatedAt: now }, { merge: true })
-      batch.set(doc(db, 'registrationLookup', uid), { collegeName: formatted, updatedAt: now }, { merge: true })
-      batch.set(doc(db, 'participants', uid), { collegeId, collegeName: formatted, updatedAt: now }, { merge: true })
-      batch.set(doc(db, 'participantDirectory', uid), { collegeId, collegeName: formatted, updatedAt: now }, { merge: true })
+      const collegeId = `col-${slugifyId(formattedCollege)}`
+      batch.set(
+        doc(db, 'colleges', collegeId),
+        { collegeId, collegeName: formattedCollege, updatedAt: now },
+        { merge: true }
+      )
+      batch.set(
+        doc(db, 'registrationDatabase', uid),
+        { collegeName: formattedCollege, eventName: formattedEvent, updatedAt: now },
+        { merge: true }
+      )
+      batch.set(
+        doc(db, 'registrationLookup', uid),
+        { collegeName: formattedCollege, eventName: formattedEvent, updatedAt: now },
+        { merge: true }
+      )
+      batch.set(
+        doc(db, 'participants', uid),
+        { collegeId, collegeName: formattedCollege, updatedAt: now },
+        { merge: true }
+      )
+      batch.set(
+        doc(db, 'participantDirectory', uid),
+        { collegeId, collegeName: formattedCollege, updatedAt: now },
+        { merge: true }
+      )
     })
     await batch.commit()
   }
@@ -1343,15 +1411,15 @@ export async function standardizeAllCollegeNames(students = [], adminEmail = 'Ad
   logBatch.set(logRef, {
     updateId: logRef.id,
     actionType: 'UPDATED',
-    uniqueId: 'COLLEGE-MERGE',
-    studentName: `${updatesNeeded.length} Record(s) Standardized`,
+    uniqueId: 'DATA-MERGE',
+    studentName: `${updatesNeeded.length} Record(s) Merged`,
     collegeName: `${knownColleges.length} Canonical College(s)`,
     eventName: 'All Events',
     changes: [
       {
-        field: 'College Name Normalization',
-        oldValue: 'Duplicate / typo variants',
-        newValue: `${updatesNeeded.length} student record(s) merged into canonical College Names`,
+        field: 'College & Event Merge',
+        oldValue: 'Duplicate / variant names',
+        newValue: `${updatesNeeded.length} student record(s) merged into canonical College & Event names`,
       },
     ],
     updatedBy: adminEmail || 'Admin',
