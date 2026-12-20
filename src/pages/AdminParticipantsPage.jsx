@@ -8,6 +8,7 @@ import {
   subscribeColleges,
   subscribeParticipants,
 } from '../services/participantService'
+import { normalizeCollegeName, subscribeRegistrationDb } from '../services/registrationDbService'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { DataTable } from '../components/common/DataTable'
@@ -21,6 +22,7 @@ export function AdminParticipantsPage() {
   const toast = useToast()
   const [tab, setTab] = useState('participants')
   const [participants, setParticipants] = useState([])
+  const [regDbStudents, setRegDbStudents] = useState([])
   const [colleges, setColleges] = useState([])
   const [search, setSearch] = useState('')
   const [collegeFilter, setCollegeFilter] = useState('')
@@ -32,15 +34,66 @@ export function AdminParticipantsPage() {
   useEffect(() => {
     const u1 = subscribeParticipants(setParticipants)
     const u2 = subscribeColleges(setColleges)
+    const u3 = subscribeRegistrationDb(setRegDbStudents)
     return () => {
       u1()
       u2()
+      u3()
     }
   }, [])
 
+  const canonicalParticipants = useMemo(() => {
+    const byRegId = new Map()
+    // Prefer Registration Database records as source of truth
+    regDbStudents.forEach((s) => {
+      const regId = (s.uniqueId || s.id || '').toUpperCase()
+      if (!regId) return
+      byRegId.set(regId, {
+        id: regId,
+        participantId: regId,
+        registrationId: regId,
+        participantName: s.studentName || '',
+        collegeName: normalizeCollegeName(s.collegeName) || 'NA',
+        email: s.email || '',
+        teamId: s.teamName || '',
+      })
+    })
+    participants.forEach((p) => {
+      const regId = (p.registrationId || p.participantId || p.id || '').toUpperCase()
+      if (!regId || byRegId.has(regId)) return
+      byRegId.set(regId, {
+        ...p,
+        collegeName: normalizeCollegeName(p.collegeName) || 'NA',
+      })
+    })
+    return Array.from(byRegId.values()).sort((a, b) =>
+      (a.registrationId || '').localeCompare(b.registrationId || '')
+    )
+  }, [regDbStudents, participants])
+
+  const canonicalColleges = useMemo(() => {
+    const map = new Map()
+    const addCollege = (rawName, baseDoc = {}) => {
+      const clean = normalizeCollegeName(rawName)
+      if (!clean) return
+      if (!map.has(clean)) {
+        map.set(clean, {
+          ...baseDoc,
+          collegeName: clean,
+          collegeId: baseDoc.collegeId || baseDoc.id || clean,
+        })
+      }
+    }
+    canonicalParticipants.forEach((p) => addCollege(p.collegeName))
+    colleges.forEach((c) => addCollege(c.collegeName, c))
+    return Array.from(map.values()).sort((a, b) =>
+      (a.collegeName || '').localeCompare(b.collegeName || '')
+    )
+  }, [canonicalParticipants, colleges])
+
   const filteredParticipants = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return participants.filter((p) => {
+    return canonicalParticipants.filter((p) => {
       if (collegeFilter && p.collegeName !== collegeFilter) return false
       if (!q) return true
       return (
@@ -49,7 +102,7 @@ export function AdminParticipantsPage() {
         p.collegeName?.toLowerCase().includes(q)
       )
     })
-  }, [participants, search, collegeFilter])
+  }, [canonicalParticipants, search, collegeFilter])
 
   const handleSaveParticipant = async (values) => {
     setBusy(true)
@@ -104,6 +157,13 @@ export function AdminParticipantsPage() {
 
   const participantCols = [
     {
+      key: 'sno',
+      header: 'S.No',
+      render: (_, idx) => (
+        <span className="font-mono text-xs font-semibold text-slate-500">{idx + 1}</span>
+      ),
+    },
+    {
       key: 'registrationId',
       header: 'Registration ID',
       render: (r) => <span className="font-mono text-xs font-semibold text-navy">{r.registrationId}</span>,
@@ -149,6 +209,13 @@ export function AdminParticipantsPage() {
   ]
 
   const collegeCols = [
+    {
+      key: 'sno',
+      header: 'S.No',
+      render: (_, idx) => (
+        <span className="font-mono text-xs font-semibold text-slate-500">{idx + 1}</span>
+      ),
+    },
     {
       key: 'collegeName',
       header: 'College Name',
@@ -213,7 +280,7 @@ export function AdminParticipantsPage() {
             tab === 'participants' ? 'bg-navy text-white shadow-xs' : 'text-slate-600 hover:bg-white/70 hover:text-navy'
           }`}
         >
-          <Users className="h-4 w-4" /> Participants ({participants.length})
+          <Users className="h-4 w-4" /> Participants ({canonicalParticipants.length})
         </button>
         <button
           type="button"
@@ -222,7 +289,7 @@ export function AdminParticipantsPage() {
             tab === 'colleges' ? 'bg-navy text-white shadow-xs' : 'text-slate-600 hover:bg-white/70 hover:text-navy'
           }`}
         >
-          <Building2 className="h-4 w-4" /> Colleges ({colleges.length})
+          <Building2 className="h-4 w-4" /> Colleges ({canonicalColleges.length})
         </button>
       </div>
 
@@ -238,7 +305,7 @@ export function AdminParticipantsPage() {
                 label: 'College',
                 value: collegeFilter,
                 onChange: setCollegeFilter,
-                options: colleges.map((c) => ({ value: c.collegeName, label: c.collegeName })),
+                options: canonicalColleges.map((c) => ({ value: c.collegeName, label: c.collegeName })),
               },
             ]}
           />
@@ -270,7 +337,7 @@ export function AdminParticipantsPage() {
 
           <DataTable
             columns={collegeCols}
-            data={colleges}
+            data={canonicalColleges}
             emptyTitle="No colleges added"
             emptyDescription="Add participating colleges so coordinators can select them from the dropdown."
           />
@@ -280,7 +347,7 @@ export function AdminParticipantsPage() {
       <ParticipantFormModal
         open={modal.open}
         initialParticipant={modal.item}
-        colleges={colleges}
+        colleges={canonicalColleges}
         loading={busy}
         onSave={handleSaveParticipant}
         onClose={() => setModal({ open: false, item: null })}

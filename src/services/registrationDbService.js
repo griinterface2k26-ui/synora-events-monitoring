@@ -1548,9 +1548,28 @@ export async function standardizeAllCollegeNames(students = [], adminEmail = 'Ad
     }
   })
 
-  if (updatesNeeded.length === 0) return 0
-
   const now = serverTimestamp()
+
+  // Remove stale / duplicate college documents that don't match canonical college IDs
+  const canonicalCollegeIds = new Set(
+    knownColleges.map((name) => `col-${slugifyId(name)}`)
+  )
+  let deletedCollegesCount = 0
+  try {
+    const colSnap = await getDocs(collection(db, 'colleges'))
+    const staleDocs = colSnap.docs.filter((d) => !canonicalCollegeIds.has(d.id))
+    for (let i = 0; i < staleDocs.length; i += 400) {
+      const cBatch = writeBatch(db)
+      staleDocs.slice(i, i + 400).forEach((d) => cBatch.delete(doc(db, 'colleges', d.id)))
+      await cBatch.commit()
+    }
+    deletedCollegesCount = staleDocs.length
+  } catch {
+    // Non-fatal
+  }
+
+  if (updatesNeeded.length === 0) return deletedCollegesCount
+
   // Batch 4 writes per updated student + 1 college write -> chunk at 80 = 400 writes
   for (let i = 0; i < updatesNeeded.length; i += 80) {
     const batch = writeBatch(db)
