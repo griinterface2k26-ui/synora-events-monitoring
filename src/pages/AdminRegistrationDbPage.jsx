@@ -371,7 +371,7 @@ export function AdminRegistrationDbPage() {
         <div className="text-xs text-slate-600">
           {r.transactionId && <p className="font-mono font-semibold text-navy">{r.transactionId}</p>}
           {r.paymentDate && <p>{r.paymentDate}</p>}
-          {r.paymentProof && (
+          {r.paymentProof && /^https?:\/\//i.test(r.paymentProof) ? (
             <a
               href={r.paymentProof}
               target="_blank"
@@ -380,6 +380,8 @@ export function AdminRegistrationDbPage() {
             >
               View Proof ↗
             </a>
+          ) : (
+            r.paymentProof && <p className="text-slate-400">{r.paymentProof}</p>
           )}
           {!r.transactionId && !r.paymentDate && !r.paymentProof && '—'}
         </div>

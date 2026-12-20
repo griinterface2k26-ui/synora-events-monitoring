@@ -31,7 +31,9 @@ export const EXCEL_TEMPLATE_COLUMNS = [
 ]
 
 export function normalizePhone(raw) {
-  const digits = String(raw || '').replace(/[\s\-()+]/g, '')
+  const str = String(raw || '').trim()
+  if (!str || /^n\/?a$/i.test(str)) return ''
+  const digits = str.replace(/[\s\-()+]/g, '')
   if (digits.length === 12 && digits.startsWith('91')) {
     return digits.slice(2)
   }
@@ -39,7 +41,9 @@ export function normalizePhone(raw) {
 }
 
 export function normalizeTransactionId(raw) {
-  return String(raw || '').trim().toUpperCase()
+  const str = String(raw || '').trim().toUpperCase()
+  if (!str || str === 'NA' || str === 'N/A') return ''
+  return str
 }
 
 const LOWERCASE_WORDS = new Set(['of', 'for', 'and', 'in', 'the', 'at', 'to', 'on', 'by'])
@@ -107,6 +111,7 @@ export function normalizeCollegeName(raw, knownColleges = []) {
     .replace(/\s+/g, ' ')
     .trim()
   if (!cleaned) return ''
+  if (/^n\/?a$/i.test(cleaned)) return 'NA'
 
   const words = cleaned.split(' ').map((word, idx) => {
     const bare = word.toLowerCase().replace(/[^a-z']/g, '')
@@ -645,10 +650,20 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
       email = detectCellByPattern(rowValues, /^[^\s@]+@[^\s@]+\.[^\s@]+$/)
     }
 
-    if (!studentName || !rawCollege) {
-      invalidRows.push({ rowNumber: rowNum, reason: 'Missing Full Name or College' })
+    const hasAnyMeaningfulData = Boolean(
+      studentName || rawCollege || phone || email || transactionId || eventName
+    )
+    if (!hasAnyMeaningfulData) {
       return
     }
+
+    const orNA = (v) => {
+      const s = sanitizeText(String(v || ''))
+      return s || 'NA'
+    }
+
+    const finalStudentName = orNA(studentName)
+    const finalRawCollege = rawCollege || 'NA'
 
     const normPhone = normalizePhone(phone)
     const normTxn = normalizeTransactionId(transactionId)
@@ -671,8 +686,8 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
       return
     }
 
-    const collegeName = normalizeCollegeName(rawCollege, knownColleges)
-    if (collegeName && !knownColleges.includes(collegeName)) {
+    const collegeName = normalizeCollegeName(finalRawCollege, knownColleges) || 'NA'
+    if (collegeName && collegeName !== 'NA' && !knownColleges.includes(collegeName)) {
       knownColleges.push(collegeName)
     }
 
@@ -708,18 +723,18 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
 
       const merged = {
         uniqueId: existingUid,
-        timestamp: timestamp || matchedExisting.timestamp || '',
-        studentName: sanitizeText(studentName) || matchedExisting.studentName || '',
-        programme: sanitizeText(programme) || matchedExisting.programme || '',
-        email: sanitizeText(email) || matchedExisting.email || '',
-        phone: sanitizeText(phone) || matchedExisting.phone || '',
-        collegeName: collegeName || matchedExisting.collegeName || '',
-        department: sanitizeText(department) || matchedExisting.department || '',
-        year: sanitizeText(year) || matchedExisting.year || '',
-        paymentDate: paymentDate || matchedExisting.paymentDate || '',
-        transactionId: sanitizeText(transactionId) || matchedExisting.transactionId || '',
-        eventName: sanitizeText(eventName) || matchedExisting.eventName || '',
-        paymentProof: paymentProof || matchedExisting.paymentProof || '',
+        timestamp: timestamp || matchedExisting.timestamp || 'NA',
+        studentName: finalStudentName !== 'NA' ? finalStudentName : matchedExisting.studentName || 'NA',
+        programme: programme ? sanitizeText(programme) : matchedExisting.programme || 'NA',
+        email: email ? sanitizeText(email) : matchedExisting.email || 'NA',
+        phone: phone ? sanitizeText(phone) : matchedExisting.phone || 'NA',
+        collegeName: collegeName !== 'NA' ? collegeName : matchedExisting.collegeName || 'NA',
+        department: department ? sanitizeText(department) : matchedExisting.department || 'NA',
+        year: year ? sanitizeText(year) : matchedExisting.year || 'NA',
+        paymentDate: paymentDate || matchedExisting.paymentDate || 'NA',
+        transactionId: transactionId ? sanitizeText(transactionId) : matchedExisting.transactionId || 'NA',
+        eventName: eventName ? sanitizeText(eventName) : matchedExisting.eventName || 'NA',
+        paymentProof: paymentProof || matchedExisting.paymentProof || 'NA',
         teamName: sanitizeText(teamName) || matchedExisting.teamName || '',
       }
 
@@ -772,18 +787,18 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
     addedCount += 1
     validRows.push({
       uniqueId,
-      timestamp,
-      studentName: sanitizeText(studentName),
-      programme: sanitizeText(programme),
-      email: sanitizeText(email),
-      phone: sanitizeText(phone),
+      timestamp: timestamp || 'NA',
+      studentName: finalStudentName,
+      programme: orNA(programme),
+      email: orNA(email),
+      phone: orNA(phone),
       collegeName,
-      department: sanitizeText(department),
-      year: sanitizeText(year),
-      paymentDate,
-      transactionId: sanitizeText(transactionId),
-      eventName: sanitizeText(eventName),
-      paymentProof,
+      department: orNA(department),
+      year: orNA(year),
+      paymentDate: paymentDate || 'NA',
+      transactionId: orNA(transactionId),
+      eventName: orNA(eventName),
+      paymentProof: paymentProof || 'NA',
       teamName: sanitizeText(teamName),
       _action: 'ADD',
     })
@@ -802,20 +817,18 @@ export function parseRegistrationExcelFile(file, existingIds = new Set(), existi
           reject(new Error('Excel file has no sheets.'))
           return
         }
-        const orderedSheets = [...workbook.SheetNames].sort((a, b) => {
-          const score = (name) => {
-            if (/registrations?\s*\(clean\)/i.test(name)) return 0
-            if (/^(master|registrations?|sheet1)$/i.test(name)) return 1
-            return 2
-          }
-          return score(a) - score(b)
-        })
+        const cleanMasterSheet = workbook.SheetNames.find((name) =>
+          /registrations?\s*\(clean\)/i.test(name)
+        )
+        const sheetsToScan = cleanMasterSheet
+          ? [cleanMasterSheet]
+          : workbook.SheetNames.filter(
+              (name) =>
+                !/^(college\s*master|college\s*summary|final\s*count|summary)$/i.test(name.trim())
+            )
         const allRawRows = []
         let sheetsScanned = 0
-        orderedSheets.forEach((sheetName) => {
-          if (/^(college\s*master|college\s*summary|final\s*count|summary)$/i.test(sheetName.trim())) {
-            return
-          }
+        sheetsToScan.forEach((sheetName) => {
           sheetsScanned += 1
           const rows = extractRowsFromSheet(workbook.Sheets[sheetName], sheetName)
           allRawRows.push(...rows)
