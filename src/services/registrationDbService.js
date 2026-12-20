@@ -2,11 +2,13 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore'
 import { buildStyledSheet, XLSX } from '../utils/excelFormatter'
@@ -405,6 +407,8 @@ export async function saveStudentRegistration(
 
   const knownColleges = existingStudents.map((s) => s.collegeName).filter(Boolean)
   const formattedCollege = normalizeCollegeName(data.collegeName, knownColleges)
+  const formattedEvent =
+    normalizeEventString(data.eventName || '') || sanitizeText(data.eventName || '')
 
   const payload = {
     uniqueId,
@@ -418,9 +422,11 @@ export async function saveStudentRegistration(
     year: sanitizeText(data.year || ''),
     paymentDate: sanitizeText(data.paymentDate || ''),
     transactionId: sanitizeText(data.transactionId || ''),
-    eventName: sanitizeText(data.eventName || ''),
+    eventName: formattedEvent,
     paymentProof: String(data.paymentProof || '').trim(),
     teamName: sanitizeText(data.teamName || ''),
+    certificateWritten:
+      data.certificateWritten || (existingStudent?.certificateWritten === 'Yes' ? 'Yes' : 'No'),
     updatedAt: serverTimestamp(),
     ...(isEdit ? {} : { createdAt: serverTimestamp() }),
   }
@@ -548,6 +554,35 @@ export async function saveStudentRegistration(
     })
   }
 
+  // 5. Sync matching Winner / Certificate / Live Display records if student already won an event
+  if (isEdit) {
+    try {
+      const winnerSnap = await getDocs(
+        query(collection(db, 'winners'), where('registrationId', '==', uniqueId))
+      )
+      winnerSnap.forEach((wDoc) => {
+        const wData = wDoc.data()
+        const winnerUpdates = {
+          collegeName: payload.collegeName,
+          updatedAt: serverTimestamp(),
+        }
+        if (
+          !wData.teamName ||
+          wData.participantName === existingStudent.studentName ||
+          wData.participantName === existingStudent.teamName
+        ) {
+          winnerUpdates.participantName = payload.teamName || payload.studentName
+        }
+        if (payload.teamName) {
+          winnerUpdates.teamName = payload.teamName
+        }
+        batch.set(doc(db, 'winners', wDoc.id), winnerUpdates, { merge: true })
+      })
+    } catch {
+      // Non-fatal if winners query is empty or unavailable
+    }
+  }
+
   await batch.commit()
   return uniqueId
 }
@@ -557,6 +592,8 @@ export async function deleteStudentRegistration(uniqueId) {
   const batch = writeBatch(db)
   batch.delete(doc(db, 'registrationDatabase', uniqueId))
   batch.delete(doc(db, 'registrationLookup', uniqueId))
+  batch.delete(doc(db, 'participants', uniqueId))
+  batch.delete(doc(db, 'participantDirectory', uniqueId))
   await batch.commit()
 }
 
