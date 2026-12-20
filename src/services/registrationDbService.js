@@ -547,7 +547,21 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
     const rawCollege = String(
       pickField(
         norm,
-        ['college', 'collegename', 'nameofcollege', 'nameofthecollege', 'institution', 'institutionname', 'university', 'campus', 'organization', 'org'],
+        [
+          'collegeofficialauto',
+          'collegeofficial',
+          'college',
+          'collegename',
+          'collegeasentered',
+          'nameofcollege',
+          'nameofthecollege',
+          'institution',
+          'institutionname',
+          'university',
+          'campus',
+          'organization',
+          'org',
+        ],
         ['college', 'institution']
       )
     ).trim()
@@ -579,7 +593,20 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
     let eventName = String(
       pickField(
         norm,
-        ['event', 'eventname', 'events', 'selectedevent', 'competition', 'participatingevent', 'registeredevent', 'eventsparticipated'],
+        [
+          'eventsstandardised',
+          'eventstandardised',
+          'eventsstandardized',
+          'eventstandardized',
+          'event',
+          'eventname',
+          'events',
+          'selectedevent',
+          'competition',
+          'participatingevent',
+          'registeredevent',
+          'eventsparticipated',
+        ],
         ['event']
       )
     ).trim()
@@ -775,13 +802,26 @@ export function parseRegistrationExcelFile(file, existingIds = new Set(), existi
           reject(new Error('Excel file has no sheets.'))
           return
         }
+        const orderedSheets = [...workbook.SheetNames].sort((a, b) => {
+          const score = (name) => {
+            if (/registrations?\s*\(clean\)/i.test(name)) return 0
+            if (/^(master|registrations?|sheet1)$/i.test(name)) return 1
+            return 2
+          }
+          return score(a) - score(b)
+        })
         const allRawRows = []
-        workbook.SheetNames.forEach((sheetName) => {
+        let sheetsScanned = 0
+        orderedSheets.forEach((sheetName) => {
+          if (/^(college\s*master|college\s*summary|final\s*count|summary)$/i.test(sheetName.trim())) {
+            return
+          }
+          sheetsScanned += 1
           const rows = extractRowsFromSheet(workbook.Sheets[sheetName], sheetName)
           allRawRows.push(...rows)
         })
         const result = parseRegistrationSheetRows(allRawRows, existingStudents, existingIds)
-        resolve({ ...result, sheetsScanned: workbook.SheetNames.length })
+        resolve({ ...result, sheetsScanned })
       } catch (err) {
         reject(err)
       }
