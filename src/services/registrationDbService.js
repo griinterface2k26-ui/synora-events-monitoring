@@ -1252,7 +1252,7 @@ export function normalizeSingleEventName(raw) {
 
 export function splitStudentEvents(rawEventName) {
   const parts = String(rawEventName || '')
-    .split(',')
+    .split(/[,;]/)
     .map((p) => normalizeSingleEventName(p))
     .filter(Boolean)
   return parts.length > 0 ? Array.from(new Set(parts)) : []
