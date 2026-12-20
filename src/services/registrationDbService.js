@@ -64,16 +64,34 @@ const NON_ACRONYM_UPPER = new Set([
   'MENS',
   'TECH',
 ])
+const KNOWN_ACRONYMS = new Set([
+  'NPR',
+  'GTN',
+  'RVS',
+  'SSM',
+  'PSG',
+  'SRM',
+  'VIT',
+  'GRI',
+  'IIT',
+  'NIT',
+  'SNS',
+  'KSR',
+  'MGR',
+])
 const TYPO_MAP = {
   ffor: 'for',
   muthaiah: 'Muthiah',
   thiagarajan: 'Thiagarajar',
+  fathima: 'Fatima',
   "art's": 'Arts',
   goverment: 'Government',
   governament: 'Government',
   govenment: 'Government',
   govt: 'Government',
   colledge: 'College',
+  collegeautonomous: 'College',
+  collegenatham: 'College',
   institue: 'Institute',
   institude: 'Institute',
   univercity: 'University',
@@ -106,8 +124,9 @@ function levenshtein(a, b) {
 export function normalizeCollegeName(raw, knownColleges = []) {
   let cleaned = sanitizeText(String(raw || ''))
     .replace(/\.([A-Za-z])/g, '. $1')
-    .replace(/,\s*(dindigul|madurai|chennai|trichy|coimbatore|salem|erode|karur)\b.*$/i, '')
-    .replace(/\b(college|engineering|women|science|arts|technology|institute)\s+(dindigul|madurai|chennai|trichy|coimbatore)\b$/i, '$1')
+    .replace(/\((?:autonomous|auto)\)/gi, '')
+    .replace(/\s*[-,]\s*(dindigul|madurai|chennai|trichy|tiruchirappalli|coimbatore|salem|erode|karur|natham|autonomous)\b.*$/i, '')
+    .replace(/\b(college|university|engineering|women|science|arts|technology|institute)\s+(dindigul|madurai|chennai|trichy|tiruchirappalli|coimbatore|natham|autonomous)\b.*$/i, '$1')
     .replace(/\s+/g, ' ')
     .trim()
   if (!cleaned) return ''
@@ -116,7 +135,8 @@ export function normalizeCollegeName(raw, knownColleges = []) {
   const words = cleaned.split(' ').map((word, idx) => {
     const bare = word.toLowerCase().replace(/[^a-z']/g, '')
     if (TYPO_MAP[bare]) return TYPO_MAP[bare]
-    // Preserve initials like M. or V. or short acronyms like GTN, RVS, SSM, IIT
+    if (KNOWN_ACRONYMS.has(word.toUpperCase())) return word.toUpperCase()
+    // Preserve initials like M. or V. or short acronyms like IIT, GRI
     if (/^[A-Za-z]\.$/.test(word)) return word.toUpperCase()
     if (/^[A-Z]{2,5}$/.test(word) && !NON_ACRONYM_UPPER.has(word)) return word
     const lower = word.toLowerCase().replace(/[^a-z0-9'.-]/g, '')
@@ -124,6 +144,11 @@ export function normalizeCollegeName(raw, knownColleges = []) {
     return lower.charAt(0).toUpperCase() + lower.slice(1)
   })
   cleaned = words.join(' ')
+
+  // Standardize common college-specific phrase variations
+  if (/^npr\s+arts(\s+and)?\s+science(\s+college)?$/i.test(cleaned)) {
+    cleaned = 'NPR Arts and Science College'
+  }
 
   const key = cleaned.toLowerCase().replace(/[^a-z0-9]/g, '')
   const exactMatch = knownColleges.find(
