@@ -121,22 +121,154 @@ function levenshtein(a, b) {
   return dp[a.length]
 }
 
+const COLLEGE_PDF_ALIAS_LIST = [
+  {
+    official: 'Arulmigu Palaniandavar Arts College for Women',
+    aliases: [
+      'Arulmigu Palaniandavar Arts College for Women',
+      'Arulmigu',
+      'Arulmigu Palaniandavar',
+      'APAC',
+      'Palani Arts College',
+    ],
+  },
+  {
+    official: 'Bharathidasan University',
+    aliases: ['Bharathidasan University', 'BDU', 'Bharathidasan', 'Bharathidasan Univ', 'Bharathidasan University Trichy'],
+  },
+  {
+    official: 'Fatima College (Autonomous)',
+    aliases: [
+      'Fatima College (Autonomous)',
+      'Fatima',
+      'Fatima College',
+      'Fatima College Madurai',
+      'Fathima College',
+      'Fatima Collegeautonomous',
+    ],
+  },
+  {
+    official: 'GTN Arts College',
+    aliases: [
+      'GTN Arts College',
+      'GTN',
+      'GTN Arts',
+      'GTN College',
+      'GTN Arts and Science',
+      'GTN Arts & Science',
+      'GTN Arts and Science College',
+      'GTN Arts & Science College',
+    ],
+  },
+  {
+    official: 'M.V. Muthiah Government Arts College for Women',
+    aliases: [
+      'M.V. Muthiah Government Arts College for Women',
+      'MVM',
+      'MVM College',
+      'MVMGACW',
+      'MV Muthiah',
+      'M.V. Muthiah',
+      'MVM Govt Arts College',
+    ],
+  },
+  {
+    official: 'NPR Arts and Science College',
+    aliases: [
+      'NPR Arts and Science College',
+      'NPR',
+      'NPR College',
+      'NPR Arts',
+      'NPR Arts & Science',
+      'NPR Arts & Science College',
+      'NPR Arts Science College',
+      'NPR Arts Science',
+      'NPR Arts and Science Collegenatham',
+    ],
+  },
+  {
+    official: 'RVS College of Engineering',
+    aliases: ['RVS College of Engineering', 'RVS', 'RVS Engineering', 'RVS College', 'RVS College of Engineering Dindigul'],
+  },
+  {
+    official: 'SSM College of Arts and Science',
+    aliases: [
+      'SSM College of Arts and Science',
+      'SSM',
+      'SSM College',
+      'SSM Arts',
+      'SSM Arts and Science',
+      'SSM Arts & Science',
+      'SSM Arts & Science College',
+      'SSM Arts and Science College',
+      "SSM College OF Art's AND Science",
+    ],
+  },
+  {
+    official: 'The American College',
+    aliases: ['The American College', 'American College', 'TAC', 'American'],
+  },
+  {
+    official: 'Thiagarajar College',
+    aliases: ['Thiagarajar College', 'Thiagarajar', 'TC Madurai', 'Thiagarajar College Madurai', 'Thiagarajan College'],
+  },
+  {
+    official: 'Ultra College of Engineering and Technology',
+    aliases: ['Ultra College of Engineering and Technology', 'Ultra', 'Ultra College', 'UCET'],
+  },
+  {
+    official: 'Vivekananda College',
+    aliases: ['Vivekananda College', 'Vivekananda', 'Vivek', 'Vivekananda College Tiruvedakam'],
+  },
+]
+
+const COLLEGE_ALIAS_MAP = new Map()
+COLLEGE_PDF_ALIAS_LIST.forEach(({ official, aliases }) => {
+  aliases.forEach((alias) => {
+    COLLEGE_ALIAS_MAP.set(alias.toLowerCase().replace(/[^a-z0-9]/g, ''), official)
+  })
+})
+
 export function normalizeCollegeName(raw, knownColleges = []) {
-  let cleaned = sanitizeText(String(raw || ''))
+  const rawStr = sanitizeText(String(raw || '')).trim()
+  if (!rawStr) return ''
+  if (/^n\/?a$/i.test(rawStr)) return 'NA'
+
+  const rawKey = rawStr.toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (COLLEGE_ALIAS_MAP.has(rawKey)) {
+    return COLLEGE_ALIAS_MAP.get(rawKey)
+  }
+
+  // Pattern-based canonical matching for typos/suffixes of the COLLEGE.pdf official colleges
+  if (rawKey.includes('muthiah') || rawKey.includes('muthaiah') || rawKey.includes('mvmgacw')) {
+    return 'M.V. Muthiah Government Arts College for Women'
+  }
+  if (rawKey.includes('bharathidasan')) return 'Bharathidasan University'
+  if (rawKey.includes('fatima') || rawKey.includes('fathima')) return 'Fatima College (Autonomous)'
+  if (rawKey.includes('palaniandavar') || rawKey === 'apac') return 'Arulmigu Palaniandavar Arts College for Women'
+  if (rawKey.startsWith('gtn')) return 'GTN Arts College'
+  if (rawKey.startsWith('npr')) return 'NPR Arts and Science College'
+  if (rawKey.startsWith('rvs')) return 'RVS College of Engineering'
+  if (rawKey.startsWith('ssm')) return 'SSM College of Arts and Science'
+  if (rawKey.includes('americancollege') || rawKey === 'tac') return 'The American College'
+  if (rawKey.includes('thiagarajar') || rawKey.includes('thiagarajan') || rawKey === 'tcmadurai') {
+    return 'Thiagarajar College'
+  }
+  if (rawKey.startsWith('ultra') || rawKey === 'ucet') return 'Ultra College of Engineering and Technology'
+  if (rawKey.includes('vivekananda') || rawKey === 'vivek') return 'Vivekananda College'
+
+  let cleaned = rawStr
     .replace(/\.([A-Za-z])/g, '. $1')
     .replace(/\((?:autonomous|auto)\)/gi, '')
     .replace(/\s*[-,]\s*(dindigul|madurai|chennai|trichy|tiruchirappalli|coimbatore|salem|erode|karur|natham|autonomous)\b.*$/i, '')
     .replace(/\b(college|university|engineering|women|science|arts|technology|institute)\s+(dindigul|madurai|chennai|trichy|tiruchirappalli|coimbatore|natham|autonomous)\b.*$/i, '$1')
     .replace(/\s+/g, ' ')
     .trim()
-  if (!cleaned) return ''
-  if (/^n\/?a$/i.test(cleaned)) return 'NA'
 
   const words = cleaned.split(' ').map((word, idx) => {
     const bare = word.toLowerCase().replace(/[^a-z']/g, '')
     if (TYPO_MAP[bare]) return TYPO_MAP[bare]
     if (KNOWN_ACRONYMS.has(word.toUpperCase())) return word.toUpperCase()
-    // Preserve initials like M. or V. or short acronyms like IIT, GRI
     if (/^[A-Za-z]\.$/.test(word)) return word.toUpperCase()
     if (/^[A-Z]{2,5}$/.test(word) && !NON_ACRONYM_UPPER.has(word)) return word
     const lower = word.toLowerCase().replace(/[^a-z0-9'.-]/g, '')
@@ -144,11 +276,6 @@ export function normalizeCollegeName(raw, knownColleges = []) {
     return lower.charAt(0).toUpperCase() + lower.slice(1)
   })
   cleaned = words.join(' ')
-
-  // Standardize common college-specific phrase variations
-  if (/^npr\s+arts(\s+and)?\s+science(\s+college)?$/i.test(cleaned)) {
-    cleaned = 'NPR Arts and Science College'
-  }
 
   const key = cleaned.toLowerCase().replace(/[^a-z0-9]/g, '')
   const exactMatch = knownColleges.find(
