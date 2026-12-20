@@ -502,7 +502,13 @@ function detectCellByPattern(rowValues, regex) {
   return ''
 }
 
-export function parseRegistrationSheetRows(rawRows, existingStudents = [], existingIdsOverride = null) {
+export function parseRegistrationSheetRows(
+  rawRows,
+  existingStudents = [],
+  existingIdsOverride = null,
+  options = {}
+) {
+  const { allowSharedTxn = false } = options
   const usedIds = new Set(
     existingIdsOverride || existingStudents.map((s) => s.uniqueId || s.id).filter(Boolean)
   )
@@ -677,7 +683,7 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
       })
       return
     }
-    if (normTxn && seenUploadTxns.has(normTxn)) {
+    if (!allowSharedTxn && normTxn && seenUploadTxns.has(normTxn)) {
       invalidRows.push({
         rowNumber: rowNum,
         reason: `Duplicate Transaction ID in sheet (${transactionId})`,
@@ -695,8 +701,8 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
     const candidateId = normalizeRegistrationId(rawUniqueId)
     const matchedExisting =
       (candidateId && byId.get(candidateId)) ||
-      (normTxn && byTxn.get(normTxn)) ||
       (normPhone && byPhone.get(normPhone)) ||
+      (!allowSharedTxn && normTxn && byTxn.get(normTxn)) ||
       null
 
     if (matchedExisting) {
@@ -711,7 +717,7 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
         })
         return
       }
-      const txnOwner = normTxn ? byTxn.get(normTxn) : null
+      const txnOwner = !allowSharedTxn && normTxn ? byTxn.get(normTxn) : null
       if (txnOwner && (txnOwner.uniqueId || txnOwner.id) !== existingUid) {
         invalidRows.push({
           rowNumber: rowNum,
@@ -807,7 +813,12 @@ export function parseRegistrationSheetRows(rawRows, existingStudents = [], exist
   return { validRows, invalidRows, addedCount, updatedCount, unchangedCount }
 }
 
-export function parseRegistrationExcelFile(file, existingIds = new Set(), existingStudents = []) {
+export function parseRegistrationExcelFile(
+  file,
+  existingIds = new Set(),
+  existingStudents = [],
+  options = {}
+) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = (e) => {
@@ -833,7 +844,7 @@ export function parseRegistrationExcelFile(file, existingIds = new Set(), existi
           const rows = extractRowsFromSheet(workbook.Sheets[sheetName], sheetName)
           allRawRows.push(...rows)
         })
-        const result = parseRegistrationSheetRows(allRawRows, existingStudents, existingIds)
+        const result = parseRegistrationSheetRows(allRawRows, existingStudents, existingIds, options)
         resolve({ ...result, sheetsScanned })
       } catch (err) {
         reject(err)

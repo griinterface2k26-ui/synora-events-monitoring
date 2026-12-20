@@ -10,20 +10,37 @@ export function ExcelImportModal({ open, existingIds, existingStudents = [], loa
   const [parsed, setParsed] = useState(null)
   const [error, setError] = useState('')
   const [fileName, setFileName] = useState('')
+  const [selectedFile, setSelectedFile] = useState(null)
+  const [allowSharedTxn, setAllowSharedTxn] = useState(true)
 
   if (!open) return null
+
+  const runParse = async (file, sharedTxnFlag) => {
+    if (!file) return
+    setError('')
+    setParsed(null)
+    try {
+      const res = await parseRegistrationExcelFile(file, existingIds, existingStudents, {
+        allowSharedTxn: sharedTxnFlag,
+      })
+      setParsed(res)
+    } catch (err) {
+      setError(err?.message || 'Unable to parse Excel file.')
+    }
+  }
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
-    setError('')
-    setParsed(null)
     setFileName(file.name)
-    try {
-      const res = await parseRegistrationExcelFile(file, existingIds, existingStudents)
-      setParsed(res)
-    } catch (err) {
-      setError(err?.message || 'Unable to parse Excel file.')
+    setSelectedFile(file)
+    await runParse(file, allowSharedTxn)
+  }
+
+  const handleToggleSharedTxn = async (checked) => {
+    setAllowSharedTxn(checked)
+    if (selectedFile) {
+      await runParse(selectedFile, checked)
     }
   }
 
@@ -32,6 +49,7 @@ export function ExcelImportModal({ open, existingIds, existingStudents = [], loa
     await onImport(parsed.validRows)
     setParsed(null)
     setFileName('')
+    setSelectedFile(null)
   }
 
   return (
@@ -98,6 +116,18 @@ export function ExcelImportModal({ open, existingIds, existingStudents = [], loa
             </table>
           </div>
         </div>
+
+        <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-medium text-navy cursor-pointer">
+          <input
+            type="checkbox"
+            checked={allowSharedTxn}
+            onChange={(e) => handleToggleSharedTxn(e.target.checked)}
+            className="h-4 w-4 rounded border-slate-300 text-royal"
+          />
+          <span>
+            Allow shared Transaction IDs (for group / college bulk payments — still blocks duplicate Mobile Numbers)
+          </span>
+        </label>
 
         {/* File Picker */}
         <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/60 p-6 text-center transition hover:border-royal hover:bg-blue-50/30">
